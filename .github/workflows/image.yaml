@@ -7,7 +7,7 @@ jobs:
   build-image:
     runs-on: ubuntu-latest
     env:
-      EXTRA_TAGS: snapshot canary
+      EXTRA_TAGS: snapshot canary latest
     permissions:
       contents: read
       packages: write
