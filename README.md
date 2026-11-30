@@ -20,13 +20,13 @@ Updates made to the cluster are applied on the fly to the HAProxy instance.
 
 **Supported versions:**
 
-| N42 Gateway                                          | Embedded<br/>HAProxy | Supported<br/>Kubernetes | External<br/>HAProxy (*) |
-|------------------------------------------------------|----------------------|--------------------------|--------------------------|
-| [`v0.17`](CHANGELOG/CHANGELOG-v0.17.md) (alpha)      | `3.0`                | `1.21+`                  | `2.6+`                   |
-| [`v0.16`](CHANGELOG/CHANGELOG-v0.16.md) (latest)     | `2.8`                | `1.21+`                  | `2.4+`                   |
-| [`v0.15`](CHANGELOG/CHANGELOG-v0.15.md)              | `2.6`                | `1.21+`                  | `2.2+`                   |
-| [`v0.14`](CHANGELOG/CHANGELOG-v0.14.md)              | `2.4`                | `1.19+`                  | `2.2+`                   |
-| [`v0.13`](CHANGELOG/CHANGELOG-v0.13.md) (critical fixes) | `2.3` up to `v0.13.10`<br/>`2.4` on `v0.13.11`+   | `1.19+`   | `2.2+`     |
+| N42 Gateway                                          | Embedded<br/>HAProxy | Supported<br/>Kubernetes | External<br/>HAProxy (*) | EOL      |
+|------------------------------------------------------|----------------------|--------------------------|--------------------------|----------|
+| [`v0.17`](CHANGELOG/CHANGELOG-v0.17.md) (latest)     | `3.0`                | `1.21+`                  | `2.6+`                   | Dec/2027 |
+| [`v0.16`](CHANGELOG/CHANGELOG-v0.16.md)              | `2.8`                | `1.21+`                  | `2.4+`                   | Dec/2028 |
+| [`v0.15`](CHANGELOG/CHANGELOG-v0.15.md)              | `2.6`                | `1.21+`                  | `2.2+`                   | Dec/2027 |
+| [`v0.14`](CHANGELOG/CHANGELOG-v0.14.md)              | `2.4` up to `v0.14.14`<br/>`2.6` on `v0.14.15`+ | `1.19+`     | `2.2+`     | Dec/2027 |
+| [`v0.13`](CHANGELOG/CHANGELOG-v0.13.md) (critical fixes) | `2.3` up to `v0.13.10`<br/>`2.4` on `v0.13.11`+ | `1.19+`   | `2.2+`   | Dec/2026 |
 
 * Beta quality versions (`beta` / `canary` tags) has some new, but battle tested features, usually running on some of our production clusters
 * Development versions (`alpha` / `snapshot` tags) has major changes with few tests, usually not recommended for production
@@ -38,8 +38,6 @@ Updates made to the cluster are applied on the fly to the HAProxy instance.
 * [Discussions](https://github.com/n42-gateway/n42-gateway/discussions): Follow announcements and ask questions on GitHub Discussions.
 
 ## Develop N42 Gateway
-
-The instructions below are valid for v0.14 and newer. See [v0.13](https://github.com/n42-gateway/n42-gateway/blob/release-0.13/README.md#develop-haproxy-ingress) branch for older versions.
 
 **Building and running locally:**
 
