@@ -1,7 +1,7 @@
 ---
 title: "FAQ"
 linkTitle: "FAQ"
-weight: 5
+weight: 6
 description: >
   A bit of history and some of the most asked questions.
 ---
