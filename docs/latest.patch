@@ -1,0 +1,16 @@
+--- a/docs/hugo.yaml
++++ b/docs/hugo.yaml
+@@ -54,11 +54,9 @@ params:
+       enable: false
+     readingtime:
+       enable: false
+-  version_menu: "v0.17"
++  version_menu: "v0.17 (latest)"
+   versions:
+-  - version: "Latest"
+-    url: "/docs"
+-  - version: "v0.17"
++  - version: "v0.17 (latest)"
+     url: "/v0.17/docs"
+   - version: "v0.16"
+     url: "/v0.16/docs"
