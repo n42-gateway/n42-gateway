@@ -983,7 +983,6 @@ Configures how to name backend servers.
 |----------------------------|-----------|-----------|---------|
 | `assign-backend-server-id` | `Backend` | `false`   | `v0.13` |
 | `backend-server-id-source` | `Backend` | `pod-uid` | `v0.18` |
-| `assign-backend-server-id` | `Backend` | `false` | `v0.18` |
 
 When `assign-backend-server-id` is `true`, each backend server will receive an `id` in HAProxy config based on the pod backing it. When using a hash-based [`balance-algorithm`](#balance-algorithm) (for example `uri` or `source`) together with consistent hashing, this will maintain the stability of assignments when pods are added or removed — that is, a given URI component or source IP will mostly keep hashing to the same server. When `assign-backend-server-id` is `false`, an addition or deletion in the server list may disturb the hash assignments of some or all of the remaining servers.
 
