@@ -138,7 +138,7 @@ type routeParentRefEvent struct {
 	backendRefNoGrant []string
 	invalidKind       string
 	invalidProto      string
-	unsupportedValue  string
+	unsupportedValues []string
 }
 
 type parentReference struct {
@@ -389,11 +389,11 @@ func (c *converter) syncHTTPRoutes() {
 							c.syncHTTPRoutesFilterHeaderModifier(filter.ResponseHeaderModifier, &backend.ResponseHeadersAdd, &backend.ResponseHeadersSet, &backend.ResponseHeadersDel)
 						}
 					default:
-						refEvent.unsupportedValue = "Unsupported filter type: " + string(filter.Type)
+						refEvent.unsupportedValues = append(refEvent.unsupportedValues, "Unsupported filter type: "+string(filter.Type))
 					}
 				}
 				if backend != nil {
-					paths, pathLinks := c.createHTTPHosts(gatewaySource, routeSource, listener, hostnames, rule.Matches, backend)
+					paths, pathLinks := c.createHTTPHosts(gatewaySource, routeSource, refEvent, listener, hostnames, rule.Matches, backend)
 					backends.acquire(backend, services, pathLinks).addCORS(haCORS, paths)
 				}
 			}
@@ -1065,7 +1065,7 @@ func (c *converter) createBackend(routeSource *source, refEvent *routeParentRefE
 	return habackend, svclist
 }
 
-func (c *converter) createHTTPHosts(gatewaySource, routeSource *source, listener *gatewayv1.Listener, hostnames []gatewayv1.Hostname, matches []gatewayv1.HTTPRouteMatch, backend *hatypes.Backend) (paths []*hatypes.Path, pathLinks []*hatypes.PathLink) {
+func (c *converter) createHTTPHosts(gatewaySource, routeSource *source, refEvent *routeParentRefEvent, listener *gatewayv1.Listener, hostnames []gatewayv1.Hostname, matches []gatewayv1.HTTPRouteMatch, backend *hatypes.Backend) (paths []*hatypes.Path, pathLinks []*hatypes.PathLink) {
 	if len(matches) == 0 {
 		matches = []gatewayv1.HTTPRouteMatch{{}}
 	}
@@ -1084,6 +1084,11 @@ func (c *converter) createHTTPHosts(gatewaySource, routeSource *source, listener
 		if match.Path != nil {
 			if match.Path.Value != nil {
 				path = *match.Path.Value
+				if utils.HasControlByte(path) {
+					c.logger.Warn("skipping invalid path value on %v: %s", routeSource, utils.ReplaceControlBytes(path))
+					refEvent.unsupportedValues = append(refEvent.unsupportedValues, "Invalid path value: "+utils.ReplaceControlBytes(path))
+					continue
+				}
 			}
 			if match.Path.Type != nil {
 				switch *match.Path.Type {
@@ -1104,6 +1109,11 @@ func (c *converter) createHTTPHosts(gatewaySource, routeSource *source, listener
 		}
 		for _, hostname := range hostnames {
 			hstr := string(hostname)
+			if utils.HasControlByte(hstr) {
+				c.logger.Warn("skipping invalid hostname value on %v: %s", routeSource, utils.ReplaceControlBytes(hstr))
+				refEvent.unsupportedValues = append(refEvent.unsupportedValues, "Invalid hostname value: "+utils.ReplaceControlBytes(hstr))
+				continue
+			}
 			if hstr == "" || hstr == "*" {
 				hstr = hatypes.DefaultHost
 			}
@@ -1550,10 +1560,10 @@ func (c *converter) syncRouteStatus(route client.Object) error {
 					conditionAccepted.Status = metav1.ConditionFalse
 					conditionAccepted.Reason = string(gatewayv1.RouteReasonNoMatchingParent)
 					conditionAccepted.Message = "No matching parent"
-				} else if eventParent.unsupportedValue != "" {
+				} else if len(eventParent.unsupportedValues) > 0 {
 					conditionAccepted.Status = metav1.ConditionFalse
 					conditionAccepted.Reason = string(gatewayv1.RouteReasonUnsupportedValue)
-					conditionAccepted.Message = eventParent.unsupportedValue
+					conditionAccepted.Message = strings.Join(eventParent.unsupportedValues, " // ")
 				}
 				changed = meta.SetStatusCondition(&statusParent.Conditions, conditionAccepted) || changed
 
