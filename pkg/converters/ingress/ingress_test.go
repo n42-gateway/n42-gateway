@@ -614,6 +614,40 @@ func TestSyncBackendSorted(t *testing.T) {
     port: 8080` + defaultBackendConfig)
 }
 
+func TestSyncTLSHostsPathOrder(t *testing.T) {
+	hosts := []string{"echo1.example.com", "echo2.example.com", "echo3.example.com"}
+	// map iteration order is random, so repeat to catch an unstable path order
+	for range 50 {
+		c := setup(t)
+		c.createSvc1Auto()
+		ing := c.createIngTLS1("default/echo", hosts[0], "/", "echo:8080", "tls:"+strings.Join(hosts, ","))
+		for _, host := range hosts[1:] {
+			rule := ing.Spec.Rules[0]
+			rule.Host = host
+			ing.Spec.Rules = append(ing.Spec.Rules, rule)
+		}
+		c.createSecretTLS1("default/tls")
+		c.Sync(ing)
+
+		var paths []string
+		for _, path := range c.hconfig.Backends().FindBackend("default", "echo", "8080").Paths {
+			paths = append(paths, fmt.Sprintf("%s %s https=%t", path.ID, path.Hostname(), path.Host.Frontend.IsHTTPS))
+		}
+		c.teardown()
+		expected := []string{
+			"path01 echo1.example.com https=false",
+			"path02 echo2.example.com https=false",
+			"path03 echo3.example.com https=false",
+			"path04 echo1.example.com https=true",
+			"path05 echo2.example.com https=true",
+			"path06 echo3.example.com https=true",
+		}
+		if !slices.Equal(paths, expected) {
+			t.Fatalf("unexpected path order: %v", paths)
+		}
+	}
+}
+
 func TestSyncRedeclarePath(t *testing.T) {
 	c := setup(t)
 	defer c.teardown()
