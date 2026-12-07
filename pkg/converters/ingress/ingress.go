@@ -589,7 +589,9 @@ func (c *converter) syncIngressHTTP(source *annotations.Source, ing *networking.
 
 func (c *converter) syncMissingFrontends(f *frontend) {
 	var https *hatypes.Frontend
-	for hostname, host := range f.hosts {
+	// sorted hostnames keep path IDs stable, avoiding unnecessary reloads
+	for _, hostname := range slices.Sorted(maps.Keys(f.hosts)) {
+		host := f.hosts[hostname]
 		addPaths := func(h *hatypes.Host) {
 			for _, srcpath := range host.paths {
 				dstpath := h.AddPath(srcpath.Backend, srcpath.Path(), srcpath.Match())
