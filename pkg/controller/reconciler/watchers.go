@@ -17,16 +17,21 @@ limitations under the License.
 package reconciler
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/go-logr/logr"
 	api "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	networking "k8s.io/api/networking/v1"
+	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -43,12 +48,18 @@ import (
 	"github.com/n42-gateway/n42-gateway/pkg/converters/types"
 )
 
+const (
+	mountCheckPeriod  = time.Second
+	mountCheckTimeout = 5 * time.Minute
+)
+
 func createWatchers(ctx context.Context, cfg *config.Config, val services.IsValidResource) *watchers {
 	w := &watchers{
-		q:   make(chan event.GenericEvent),
-		log: logr.FromContextOrDiscard(ctx).WithName("watchers"),
-		cfg: cfg,
-		val: val,
+		q:       make(chan event.GenericEvent),
+		log:     logr.FromContextOrDiscard(ctx).WithName("watchers"),
+		cfg:     cfg,
+		val:     val,
+		pending: make(map[string]*pendingMount),
 	}
 	w.initCh()
 	return w
@@ -62,6 +73,15 @@ type watchers struct {
 	cfg *config.Config
 	val services.IsValidResource
 	run bool
+	// pending has the ConfigMaps from --reload-on-configmap-change
+	// whose mounted files were not updated yet.
+	pending map[string]*pendingMount
+}
+
+type pendingMount struct {
+	cm    *api.ConfigMap
+	dir   string
+	since time.Time
 }
 
 func (w *watchers) getHandlers() []*hdlr {
@@ -148,13 +168,14 @@ func (w *watchers) handlersCore() []*hdlr {
 	cmChange := func(o client.Object) {
 		cm := o.(*api.ConfigMap)
 		key := cm.Namespace + "/" + cm.Name
+		dir, reload := w.cfg.ReloadConfigMaps[key]
 		switch {
 		case key == w.cfg.ConfigMapName:
 			w.ch.GlobalConfigMapDataNew = cm.Data
 		case key == w.cfg.TCPConfigMapName:
 			w.ch.TCPConfigMapDataNew = cm.Data
-		case slices.Contains(w.cfg.ReloadConfigMaps, key):
-			w.ch.NeedReload = true
+		case reload:
+			w.reloadConfigMapChanged(key, dir, cm)
 		}
 	}
 	return []*hdlr{
@@ -168,13 +189,17 @@ func (w *watchers) handlersCore() []*hdlr {
 			upd: func(old, new client.Object) {
 				cmChange(new)
 			},
+			del: func(o client.Object) {
+				delete(w.pending, o.GetNamespace()+"/"+o.GetName())
+			},
 			pr: []predicate.Predicate{
 				predicate.NewPredicateFuncs(func(o client.Object) bool {
 					cm := o.(*api.ConfigMap)
 					key := cm.Namespace + "/" + cm.Name
+					_, reload := w.cfg.ReloadConfigMaps[key]
 					return key == w.cfg.ConfigMapName ||
 						key == w.cfg.TCPConfigMapName ||
-						slices.Contains(w.cfg.ReloadConfigMaps, key)
+						reload
 				}),
 			},
 		},
@@ -548,4 +573,79 @@ func (h *hdlr) notify(event string, o client.Object, q workqueue.TypedRateLimiti
 		}
 		logger.Info("notify")
 	}
+}
+
+// reloadConfigMapChanged asks for a haproxy reload due to a change in a
+// ConfigMap from --reload-on-configmap-change. The kubelet updates the mounted
+// files some time after the ConfigMap changes, up to its sync period plus the
+// cache propagation delay, and a reload made before that reads the old files
+// again. So wait for the files if the mount dir of the ConfigMap was declared.
+func (w *watchers) reloadConfigMapChanged(key, dir string, cm *api.ConfigMap) {
+	if dir == "" || configMapMounted(dir, cm) {
+		delete(w.pending, key)
+		w.ch.NeedReload = true
+		return
+	}
+	p := w.pending[key]
+	if p == nil {
+		p = &pendingMount{dir: dir, since: time.Now()}
+		w.pending[key] = p
+		w.log.Info("waiting for the mounted files to be updated before reloading haproxy", "configmap", key, "dir", dir)
+	}
+	p.cm = cm
+}
+
+// checkPendingMounts asks for a haproxy reload if the mounted files of a
+// pending ConfigMap were updated, or if they were not updated in time.
+func (w *watchers) checkPendingMounts(now time.Time) (reload bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for key, p := range w.pending {
+		switch {
+		case configMapMounted(p.dir, p.cm):
+			w.log.Info("mounted files were updated, reloading haproxy", "configmap", key, "dir", p.dir)
+		case now.Sub(p.since) >= mountCheckTimeout:
+			w.log.Error(nil, "mounted files differ from the configmap, reloading haproxy anyway", "configmap", key, "dir", p.dir, "timeout", mountCheckTimeout.String())
+		default:
+			continue
+		}
+		delete(w.pending, key)
+		reload = true
+	}
+	if reload {
+		w.ch.NeedReload = true
+	}
+	return reload
+}
+
+// startMountCheck is a controller source that enqueues a reconciliation
+// when the mounted files of a pending ConfigMap are updated.
+func (w *watchers) startMountCheck(ctx context.Context, q workqueue.TypedRateLimitingInterface[rparam]) error {
+	for _, dir := range w.cfg.ReloadConfigMaps {
+		if dir != "" {
+			go wait.UntilWithContext(ctx, func(context.Context) {
+				if w.checkPendingMounts(time.Now()) {
+					q.AddRateLimited(rparam{})
+				}
+			}, mountCheckPeriod)
+			break
+		}
+	}
+	return nil
+}
+
+// configMapMounted returns true if all the keys of the
+// ConfigMap are files in dir, having the same content.
+func configMapMounted(dir string, cm *api.ConfigMap) bool {
+	for key, value := range cm.Data {
+		if content, err := os.ReadFile(filepath.Join(dir, key)); err != nil || string(content) != value {
+			return false
+		}
+	}
+	for key, value := range cm.BinaryData {
+		if content, err := os.ReadFile(filepath.Join(dir, key)); err != nil || !bytes.Equal(content, value) {
+			return false
+		}
+	}
+	return true
 }

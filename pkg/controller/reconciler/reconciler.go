@@ -25,6 +25,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	"github.com/n42-gateway/n42-gateway/pkg/controller/config"
 	"github.com/n42-gateway/n42-gateway/pkg/controller/services"
@@ -89,6 +90,9 @@ func (r *IngressReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manag
 		if err := c.Watch(handler.getSource(mgr.GetCache())); err != nil {
 			return err
 		}
+	}
+	if err := c.Watch(source.TypedFunc[rparam](r.watchers.startMountCheck)); err != nil {
+		return err
 	}
 	r.Services.LeaderChangedSubscriber(r.leaderChanged)
 	return mgr.Add(c)
