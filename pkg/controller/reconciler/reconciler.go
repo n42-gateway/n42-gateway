@@ -91,8 +91,10 @@ func (r *IngressReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manag
 			return err
 		}
 	}
-	if err := c.Watch(source.TypedFunc[rparam](r.watchers.startMountCheck)); err != nil {
-		return err
+	if r.watchers.waitsForMounts() {
+		if err := c.Watch(source.TypedFunc[rparam](r.watchers.startMountCheck)); err != nil {
+			return err
+		}
 	}
 	r.Services.LeaderChangedSubscriber(r.leaderChanged)
 	return mgr.Add(c)

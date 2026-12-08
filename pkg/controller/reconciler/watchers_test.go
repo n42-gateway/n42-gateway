@@ -279,3 +279,28 @@ func TestConfigMapMounted(t *testing.T) {
 		assert.True(t, configMapMounted(dir, cm))
 	})
 }
+
+func TestWaitsForMounts(t *testing.T) {
+	testCases := map[string]struct {
+		reload map[string]string
+		exp    bool
+	}{
+		"no-configmap": {
+			exp: false,
+		},
+		"configmap-without-dir": {
+			reload: map[string]string{"ingress/lists": ""},
+			exp:    false,
+		},
+		"configmap-with-dir": {
+			reload: map[string]string{"ingress/other": "", "ingress/lists": "/etc/haproxy/lists"},
+			exp:    true,
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			w := &watchers{cfg: &config.Config{ReloadConfigMaps: test.reload}}
+			assert.Equal(t, test.exp, w.waitsForMounts())
+		})
+	}
+}
