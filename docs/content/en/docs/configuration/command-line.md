@@ -63,7 +63,7 @@ The following command-line options are supported:
 | [`--ready-check-path`](#stats)                          | path                       | `/readyz`               | v0.15 |
 | [`--reload-interval`](#reload-interval)                 | time                       | `0`                     | v0.13 |
 | [`--reload-retry`](#reload-retry)                       | time                       | `30s`                   | v0.15 |
-| [`--reload-on-configmap-change`](#reload-on-configmap-change) | namespace/name[,...] |                         | v0.17 |
+| [`--reload-on-configmap-change`](#reload-on-configmap-change) | namespace/name[=/mount/dir][,...] |            | v0.17 |
 | [`--reload-strategy`](#reload-strategy)                 | [native\|reusesocket]      | `reusesocket`           |       |
 | [`--report-node-internal-ip-address`](#report-node-internal-ip-address) | [true\|false] | `false`              |       |
 | [`--sort-backends`](#sort-backends)                     | [true\|false]              | `false`                 |       |
@@ -593,12 +593,20 @@ How long N42 Gateway should wait before trying to reload HAProxy if an error hap
 
 Since v0.17
 
-Comma-separated list of ConfigMaps in `namespace/name` format that trigger a full HAProxy reload
+Comma-separated list of ConfigMaps in `namespace/name[=/mount/dir]` format that trigger a full HAProxy reload
 when their content changes. The ConfigMaps must be mounted as volumes in the controller pod so that
 Kubernetes propagates file updates to the container automatically.
 
 Use this flag when auxiliary configuration (e.g. a sidecar's config file) is delivered via a
 mounted ConfigMap volume and HAProxy must reload to pick up the new content.
+
+Kubernetes updates the files of a mounted ConfigMap some time after the ConfigMap is changed, which can
+take more than a minute depending on the kubelet configuration. HAProxy reads the old content again if it
+is reloaded before that. Since v0.17.1 the directory where the ConfigMap is mounted in the controller container
+can be added to its name, e.g. `--reload-on-configmap-change=ingress/lists=/etc/haproxy/lists`. N42 Gateway
+then reloads HAProxy only after all the keys of the ConfigMap are files in that directory with the same
+content, or after 5 minutes if this does not happen. The directory should be the mount path of the whole
+ConfigMap volume. A ConfigMap without the directory reloads HAProxy as soon as the ConfigMap is changed.
 
 ---
 

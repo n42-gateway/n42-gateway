@@ -17,9 +17,12 @@ limitations under the License.
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestParseIP(t *testing.T) {
@@ -95,6 +98,68 @@ func TestParseIP(t *testing.T) {
 			v4, v6 := parseIP(test.addr)
 			assert.Equal(t, test.expClass == ipv4, v4, "is-ipv4")
 			assert.Equal(t, test.expClass == ipv6, v6, "is-ipv6")
+		})
+	}
+}
+
+func TestParseReloadConfigMap(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	require.NoError(t, os.WriteFile(file, nil, 0644))
+	testCases := map[string]struct {
+		entry   string
+		expName string
+		expDir  string
+		expErr  bool
+	}{
+		"name": {
+			entry:   "ingress/lists",
+			expName: "ingress/lists",
+		},
+		"name-and-mount-dir": {
+			entry:   "ingress/lists=" + dir,
+			expName: "ingress/lists",
+			expDir:  dir,
+		},
+		"missing-namespace": {
+			entry:  "lists",
+			expErr: true,
+		},
+		"missing-name": {
+			entry:  "ingress/",
+			expErr: true,
+		},
+		"missing-namespace-with-mount-dir": {
+			entry:  "lists=" + dir,
+			expErr: true,
+		},
+		"empty-mount-dir": {
+			entry:  "ingress/lists=",
+			expErr: true,
+		},
+		"relative-mount-dir": {
+			entry:  "ingress/lists=.",
+			expErr: true,
+		},
+		"mount-dir-not-found": {
+			entry:  "ingress/lists=" + filepath.Join(dir, "missing"),
+			expErr: true,
+		},
+		"mount-dir-is-a-file": {
+			entry:  "ingress/lists=" + file,
+			expErr: true,
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			name, dir, err := parseReloadConfigMap(test.entry)
+			if test.expErr {
+				assert.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, test.expName, name)
+			assert.Equal(t, test.expDir, dir)
 		})
 	}
 }
