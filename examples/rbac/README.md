@@ -6,7 +6,7 @@ with role based access control.
 ## Overview
 
 This example applies to ingress controllers being deployed in an environment with
-[RBAC](https://kubernetes.io/docs/admin/authorization/rbac/) enabled.
+[RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) enabled.
 
 ## Service Account created in this example
 
