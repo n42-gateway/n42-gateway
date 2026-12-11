@@ -3445,89 +3445,81 @@ func TestPreferSameNode(t *testing.T) {
 		}
 		return eps
 	}
-	testCases := []struct {
+	testCases := map[string]struct {
 		prefer     string
 		nodeName   string
 		endpoints  string
 		expWeights []int
+		logging    string
 	}{
-		// 0 - key not declared
-		{
+		"key not declared": {
 			nodeName:   "node1",
 			endpoints:  "node1=1,node2=1,node3=1",
 			expWeights: []int{1, 1, 1},
 		},
-		// 1 - explicitly disabled
-		{
+		"explicitly disabled": {
 			prefer:     "false",
 			nodeName:   "node1",
 			endpoints:  "node1=1,node2=1,node3=1",
 			expWeights: []int{1, 1, 1},
 		},
-		// 2 - controller's node name is unknown
-		{
+		"controller's node name is unknown": {
 			prefer:     "true",
 			endpoints:  "node1=1,node2=1,=1",
 			expWeights: []int{1, 1, 1},
+			logging: `
+WARN ignoring prefer-same-node on ingress 'default/ing1', controller's node name is unknown
+WARN ignoring prefer-same-node on ingress 'default/ing1', controller's node name is unknown`,
 		},
-		// 3 - ingress default weight
-		{
+		"ingress default weight": {
 			prefer:     "true",
 			nodeName:   "node1",
 			endpoints:  "node1=1,node2=1,node3=1",
 			expWeights: []int{256, 1, 1},
 		},
-		// 4 - gateway default weight
-		{
+		"gateway default weight": {
 			prefer:     "true",
 			nodeName:   "node2",
 			endpoints:  "node1=128,node2=128,node3=128",
 			expWeights: []int{1, 256, 1},
 		},
-		// 5 - no endpoint in the same node, balance is preserved
-		{
+		"no endpoint in the same node, balance is preserved": {
 			prefer:     "true",
 			nodeName:   "node4",
 			endpoints:  "node1=128,node2=64,node3=128",
 			expWeights: []int{128, 64, 128},
 		},
-		// 6 - endpoint without node name
-		{
+		"endpoint without node name": {
 			prefer:     "true",
 			nodeName:   "node1",
 			endpoints:  "node1=1,=1",
 			expWeights: []int{256, 1},
 		},
-		// 7 - more than one endpoint in the same node
-		{
+		"more than one endpoint in the same node": {
 			prefer:     "true",
 			nodeName:   "node1",
 			endpoints:  "node1=1,node1=1,node2=1",
 			expWeights: []int{256, 256, 1},
 		},
-		// 8 - proportion between local endpoints is preserved
-		{
+		"proportion between local endpoints is preserved": {
 			prefer:     "true",
 			nodeName:   "node1",
 			endpoints:  "node1=30,node1=10,node2=30,node3=10",
 			expWeights: []int{256, 85, 1, 1},
 		},
-		// 9 - draining endpoints continue draining
-		{
+		"draining endpoints continue draining": {
 			prefer:     "true",
 			nodeName:   "node1",
 			endpoints:  "node1=1,node1=0,node2=1,node2=0",
 			expWeights: []int{256, 0, 1, 0},
 		},
-		// 10 - the only local endpoint is draining
-		{
+		"the only local endpoint is draining": {
 			prefer:     "true",
 			nodeName:   "node1",
 			endpoints:  "node1=0,node2=128,node3=128",
 			expWeights: []int{0, 128, 128},
 		},
-		// 11 - already at the maximum weight
-		{
+		"already at the maximum weight": {
 			prefer:     "true",
 			nodeName:   "node1",
 			endpoints:  "node1=256,node2=256",
@@ -3539,24 +3531,27 @@ func TestPreferSameNode(t *testing.T) {
 		Name:      "ing1",
 		Type:      "ingress",
 	}
-	for i, test := range testCases {
-		c := setup(t)
-		ann := map[string]string{}
-		if test.prefer != "" {
-			ann[ingtypes.BackPreferSameNode] = test.prefer
-		}
-		d := c.createBackendData("default/app", source, ann, map[string]string{})
-		d.backend.Endpoints = buildEndpoints(test.endpoints)
-		u := c.createUpdater()
-		u.options.NodeName = test.nodeName
-		// should be idempotent
-		u.buildBackendPreferSameNode(d)
-		u.buildBackendPreferSameNode(d)
-		weights := make([]int, len(d.backend.Endpoints))
-		for j, ep := range d.backend.Endpoints {
-			weights[j] = ep.Weight
-		}
-		c.compareObjects("prefer same node weight", i, weights, test.expWeights)
-		c.teardown()
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			ann := map[string]string{}
+			if test.prefer != "" {
+				ann[ingtypes.BackPreferSameNode] = test.prefer
+			}
+			d := c.createBackendData("default/app", source, ann, map[string]string{})
+			d.backend.Endpoints = buildEndpoints(test.endpoints)
+			u := c.createUpdater()
+			u.options.NodeName = test.nodeName
+			// should be idempotent
+			u.buildBackendPreferSameNode(d)
+			u.buildBackendPreferSameNode(d)
+			weights := make([]int, len(d.backend.Endpoints))
+			for i, ep := range d.backend.Endpoints {
+				weights[i] = ep.Weight
+			}
+			assert.Equal(t, test.expWeights, weights)
+			c.logger.CompareLogging(test.logging)
+			c.teardown()
+		})
 	}
 }

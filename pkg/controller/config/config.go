@@ -312,7 +312,7 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		Name:      os.Getenv("POD_NAME"),
 	}
 
-	controllerPodSelector, controllerNodeName, err := getControllerPodSelector(ctx, configLog, client, controllerPod)
+	controllerPodSelector, controllerNodeName, err := getControllerPod(ctx, configLog, client, controllerPod)
 	if err != nil {
 		return nil, fmt.Errorf("error getting controller pod selector: %w", err)
 	}
@@ -578,9 +578,9 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		ConfigurationClass:       opt.ConfigurationClass,
 		ConnectionTimeout:        opt.ConnectionTimeout,
 		ControllerName:           controllerName,
+		ControllerNodeName:       controllerNodeName,
 		ControllerPod:            controllerPod,
 		ControllerPodSelector:    controllerPodSelector,
-		ControllerNodeName:       controllerNodeName,
 		DefaultDirCACerts:        defaultDirCACerts,
 		DefaultDirCerts:          defaultDirCerts,
 		DefaultDirCrl:            defaultDirCrl,
@@ -755,9 +755,9 @@ func hasResources(apis *metav1.APIResourceList, resources ...string) bool {
 	return true
 }
 
-// getControllerPodSelector returns the selector of the controller pods, and
+// getControllerPod returns the selector of the controller pods, and
 // also the name of the node where this controller is running.
-func getControllerPodSelector(ctx context.Context, configLog logr.Logger, client kubernetes.Interface, controllerPod types.NamespacedName) (labels.Selector, string, error) {
+func getControllerPod(ctx context.Context, configLog logr.Logger, client kubernetes.Interface, controllerPod types.NamespacedName) (labels.Selector, string, error) {
 	if controllerPod.Name == "" || controllerPod.Namespace == "" {
 		// a missing selector is fine, everyone that needs it
 		// (status, peers) should validate on config processing.
@@ -907,9 +907,9 @@ type Config struct {
 	ConfigurationClass       string
 	ConnectionTimeout        time.Duration
 	ControllerName           string
+	ControllerNodeName       string
 	ControllerPod            types.NamespacedName
 	ControllerPodSelector    labels.Selector
-	ControllerNodeName       string
 	DefaultDirCerts          string
 	DefaultDirCACerts        string
 	DefaultDirCrl            string

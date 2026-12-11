@@ -21,6 +21,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	api "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 
@@ -129,9 +130,7 @@ func TestCreateEndpointsNodeName(t *testing.T) {
 		{IP: "172.17.0.11", Port: 8080, Target: "172.17.0.11:8080", NodeName: "node1"},
 		{IP: "172.17.0.12", Port: 8080, Target: "172.17.0.12:8080"},
 	}
-	if !reflect.DeepEqual(endpoints, expected) {
-		t.Errorf("endpoints differ: expected=%+v actual=%+v", expected, endpoints)
-	}
+	assert.Equal(t, expected, endpoints)
 }
 
 type config struct {

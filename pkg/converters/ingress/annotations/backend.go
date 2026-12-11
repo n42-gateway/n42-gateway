@@ -871,12 +871,14 @@ const maxServerWeight = 256
 // Weight is used instead of the backup keyword because it can be changed via
 // the runtime API, so endpoint updates continue to not need a reload.
 func (c *updater) buildBackendPreferSameNode(d *backData) {
-	if !d.mapper.Get(ingtypes.BackPreferSameNode).Bool() {
+	preferSameNode := d.mapper.Get(ingtypes.BackPreferSameNode)
+	if !preferSameNode.Bool() {
 		return
 	}
 	nodeName := c.options.NodeName
 	if nodeName == "" {
 		// missing controller's node name, eg running out of the cluster
+		c.logger.Warn("ignoring prefer-same-node on %v, controller's node name is unknown", preferSameNode.Source)
 		return
 	}
 	// Weight zero means draining or out of blue/green balance, leave as is.
