@@ -130,6 +130,11 @@ func (s *svcAddress) updateIngressStatus(namespace, name string, lb []networking
 	ing.Name = name
 	var changed bool
 	err := s.cache.UpdateStatus(ing, func() bool {
+		if !s.cache.IsValidIngress(ing) {
+			// ingress moved to another class, e.g. after an ingressClassName change;
+			// its status now belongs to the other controller
+			return false
+		}
 		if reflect.DeepEqual(ing.Status.LoadBalancer.Ingress, lb) {
 			return false
 		}
