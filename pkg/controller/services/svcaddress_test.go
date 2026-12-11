@@ -183,6 +183,16 @@ func TestCheckChanged(t *testing.T) {
 			fullSync: true,
 			expIngLB: map[string][]networking.IngressLoadBalancerIngress{"ing1": nil},
 		},
+		"changed ingress of another class is not synced": {
+			objects:  []client.Object{testIngress("ing1", "other", nil)},
+			links:    convtypes.TrackingLinks{convtypes.ResourceIngress: {"default/ing1"}},
+			expIngLB: map[string][]networking.IngressLoadBalancerIngress{"ing1": nil},
+		},
+		"changed ingress moved to another class keeps the other controller's address": {
+			objects:  []client.Object{testIngress("ing1", "other", staleLB)},
+			links:    convtypes.TrackingLinks{convtypes.ResourceIngress: {"default/ing1"}},
+			expIngLB: map[string][]networking.IngressLoadBalancerIngress{"ing1": staleLB},
+		},
 		"unchanged gateway is not synced": {
 			objects:   []client.Object{gwClass, testGateway("gw1", "n42", nil)},
 			expGwAddr: map[string][]gatewayv1.GatewayStatusAddress{"gw1": nil},
@@ -213,6 +223,11 @@ func TestCheckChanged(t *testing.T) {
 			emptyLB:   true,
 			fullSync:  true,
 			expGwAddr: map[string][]gatewayv1.GatewayStatusAddress{"gw1": nil},
+		},
+		"changed gateway of another class keeps its address": {
+			objects:   []client.Object{gwClass, testGateway("gw1", "other", gwAddress(staleLB))},
+			links:     convtypes.TrackingLinks{convtypes.ResourceGateway: {"default/gw1"}},
+			expGwAddr: map[string][]gatewayv1.GatewayStatusAddress{"gw1": gwAddress(staleLB)},
 		},
 		"full sync skips gateway of another class": {
 			objects:   []client.Object{gwClass, testGateway("gw1", "other", nil)},
