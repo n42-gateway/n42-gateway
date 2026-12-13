@@ -98,11 +98,14 @@ func (hm *HostsMap) AddAliasPathMapping(alias HostAliasConfig, path *Path, targe
 	}
 }
 
-// AddTargetIfMissing ...
+// AddTargetIfMissing adds hostname and path to target, unless hostname already
+// maps the same path and match type, without filters, to any target. A second
+// entry would have the same key, and the unstable sort of the map file would
+// randomly choose between both.
 func (hm *HostsMap) AddTargetIfMissing(hostname, path string, target string, match MatchType) {
 	if h := hm.rawhosts[hostname]; h != nil {
 		for _, entry := range h {
-			if entry.path == path && entry.match == match && entry.Value == target {
+			if entry.path == path && entry.match == match && !entry.hasFilter() {
 				return
 			}
 		}

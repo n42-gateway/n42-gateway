@@ -3183,6 +3183,8 @@ func TestInstanceStrictHost(t *testing.T) {
 	b.Endpoints = []*hatypes.Endpoint{endpointS1}
 	h = c.httpFrontend(80).AcquireHost("d1.local")
 	h.AddPath(b, "/path", hatypes.MatchBegin)
+	h = c.httpFrontend(80).AcquireHost("d2.local")
+	h.AddPath(b, "/", hatypes.MatchBegin)
 
 	c.config.Global().StrictHost = true
 
@@ -3201,6 +3203,7 @@ backend d1_app_8080
 	c.checkMap("_front_http_host__begin.map", `
 d1.local#/path d1_app_8080
 d1.local#/ _error404
+d2.local#/ d1_app_8080
 `)
 	c.logger.CompareLogging(defaultLogging)
 }
@@ -3257,7 +3260,6 @@ d1.local#/ _error404
 `)
 	c.checkMap("_front_http_defaulthost__begin.map", `
 <default>#/ d2_app_8080
-<default>#/ _error404
 `)
 	c.logger.CompareLogging(defaultLogging)
 }

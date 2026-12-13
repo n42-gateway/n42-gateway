@@ -326,6 +326,82 @@ func TestAddAliasPathMapping(t *testing.T) {
 	}
 }
 
+func TestAddTargetIfMissing(t *testing.T) {
+	type pathData struct {
+		path    string
+		match   MatchType
+		headers HTTPHeaderMatch
+		target  string
+	}
+	testCases := []struct {
+		paths    []pathData
+		expected map[MatchType][]string
+	}{
+		// 0
+		{
+			expected: map[MatchType][]string{
+				MatchBegin: {"d1.local#/ default"},
+			},
+		},
+		// 1
+		{
+			paths: []pathData{{path: "/app", match: MatchBegin, target: "app"}},
+			expected: map[MatchType][]string{
+				MatchBegin: {"d1.local#/app app", "d1.local#/ default"},
+			},
+		},
+		// 2
+		{
+			paths: []pathData{{path: "/", match: MatchBegin, target: "default"}},
+			expected: map[MatchType][]string{
+				MatchBegin: {"d1.local#/ default"},
+			},
+		},
+		// 3
+		{
+			paths: []pathData{{path: "/", match: MatchBegin, target: "root"}},
+			expected: map[MatchType][]string{
+				MatchBegin: {"d1.local#/ root"},
+			},
+		},
+		// 4
+		{
+			paths: []pathData{{path: "/", match: MatchPrefix, target: "root"}},
+			expected: map[MatchType][]string{
+				MatchPrefix: {"d1.local#/ root"},
+				MatchBegin:  {"d1.local#/ default"},
+			},
+		},
+		// 5
+		{
+			paths: []pathData{{path: "/", match: MatchBegin, headers: HTTPHeaderMatch{{Name: "x-user", Value: "usr1"}}, target: "root"}},
+			expected: map[MatchType][]string{
+				MatchBegin: {"d1.local#/ root", "d1.local#/ default"},
+			},
+		},
+	}
+	for i, test := range testCases {
+		hm := CreateMaps(matchOrder).AddMap("")
+		for _, p := range test.paths {
+			path := &Path{
+				Host: &Host{},
+				Link: CreatePathLink(p.path, p.match).WithHeadersMatch(p.headers),
+			}
+			hm.AddHostnamePathMapping("d1.local", path, p.target)
+		}
+		hm.AddTargetIfMissing("d1.local", "/", "default", MatchBegin)
+		actual := map[MatchType][]string{}
+		for match, file := range hm.rawfiles {
+			for _, entry := range file.entries {
+				actual[match] = append(actual[match], entry.Key+" "+entry.Value)
+			}
+		}
+		if !reflect.DeepEqual(actual, test.expected) {
+			t.Errorf("item %d, expected values '%v' but was '%v'", i, test.expected, actual)
+		}
+	}
+}
+
 func TestOverlap(t *testing.T) {
 	type data struct {
 		hostname string
