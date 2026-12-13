@@ -146,6 +146,11 @@ func (s *svcAddress) updateIngressStatus(namespace, name string, lb []networking
 		if class := ing.Spec.IngressClassName; class != nil && *class == s.cfg.ConfigurationClass {
 			return false
 		}
+		if !s.cache.IsValidIngress(ing) {
+			// ingress moved to another class, e.g. after an ingressClassName change;
+			// its status now belongs to the other controller
+			return false
+		}
 		if reflect.DeepEqual(ing.Status.LoadBalancer.Ingress, lb) {
 			return false
 		}
@@ -160,6 +165,10 @@ func (s *svcAddress) updateGatewayStatus(namespace, name string, lb []gatewayv1.
 	gw.Name = name
 	return s.updateStatus(gw, func() bool {
 		if gw.Spec.GatewayClassName == gatewayv1.ObjectName(s.cfg.ConfigurationClass) {
+			return false
+		}
+		if !s.cache.IsValidGateway(gw) {
+			// gateway moved to another class, its status now belongs to the other controller
 			return false
 		}
 		if reflect.DeepEqual(gw.Status.Addresses, lb) {
