@@ -836,9 +836,8 @@ var echoHeaderRegex = regexp.MustCompile(`^echoserver: ([a-z0-9-]+) ([0-9]+) ([a
 func (*framework) CreateHTTPServer(ctx context.Context, t *testing.T, serverName string, o ...options.Server) int32 {
 	serverPort := RandomPort()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		content := fmt.Sprintf("echoserver: %s %d %s\n", serverName, serverPort, r.URL.Path)
+	startHTTPServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		content := fmt.Sprintf("echoserver: %s %d %s\n", serverName, serverPort, r.RequestURI)
 		for name, values := range r.Header {
 			for _, value := range values {
 				content += fmt.Sprintf("%s=%s\n", name, value)
@@ -846,13 +845,12 @@ func (*framework) CreateHTTPServer(ctx context.Context, t *testing.T, serverName
 		}
 		_, err := w.Write([]byte(content))
 		assert.NoError(t, err)
-	})
-	startHTTPServer(t, mux, serverPort, o...)
+	}), serverPort, o...)
 
 	return serverPort
 }
 
-func startHTTPServer(t *testing.T, mux *http.ServeMux, serverPort int32, o ...options.Server) {
+func startHTTPServer(t *testing.T, handler http.Handler, serverPort int32, o ...options.Server) {
 	opt := options.ParseServerOptions(o...)
 	var tlsConfig *tls.Config
 	if len(opt.Certs) > 0 {
@@ -866,7 +864,7 @@ func startHTTPServer(t *testing.T, mux *http.ServeMux, serverPort int32, o ...op
 	}
 	server := http.Server{
 		Addr:      fmt.Sprintf(":%d", serverPort),
-		Handler:   mux,
+		Handler:   handler,
 		TLSConfig: tlsConfig,
 	}
 	t.Logf("creating http server at :%d\n", serverPort)
