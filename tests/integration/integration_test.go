@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,6 +66,54 @@ func TestIntegrationControllerOptions(t *testing.T) {
 		cm.Data["payload"] = "v2"
 		require.NoError(t, f.Client().Update(ctx, &cm))
 
+		require.EventuallyWithT(t, func(collect *assert.CollectT) {
+			assert.NotEqual(collect, pidBefore, f.HAProxyPid(t))
+		}, framework.CommonTimeout, framework.CommonInterval)
+	})
+
+	t.Run("should wait for the mounted configmap files", func(t *testing.T) {
+		const cmNamespace = "default"
+		const cmName = "reload-mounted"
+		const cmKey = "payload"
+
+		// mountDir emulates the volume of the ConfigMap, whose files
+		// Kubernetes updates some time after the ConfigMap is changed.
+		mountDir := t.TempDir()
+		mountFile := filepath.Join(mountDir, cmKey)
+		require.NoError(t, os.WriteFile(mountFile, []byte("v1"), 0644))
+
+		f := framework.NewFramework(ctx, t,
+			options.OptOverride(func(opt *config.Options) {
+				opt.ReloadOnConfigMapChange = cmNamespace + "/" + cmName + "=" + mountDir
+			}),
+		)
+
+		cm := corev1.ConfigMap{}
+		cm.Namespace = cmNamespace
+		cm.Name = cmName
+		cm.Data = map[string]string{cmKey: "v1"}
+		require.NoError(t, f.Client().Create(ctx, &cm))
+		t.Cleanup(func() {
+			del := corev1.ConfigMap{}
+			del.Namespace = cmNamespace
+			del.Name = cmName
+			assert.NoError(t, client.IgnoreNotFound(f.Client().Delete(ctx, &del)))
+		})
+
+		f.StartController(ctx, t)
+		pidBefore := f.HAProxyPid(t)
+
+		require.NoError(t, f.Client().Get(ctx, client.ObjectKeyFromObject(&cm), &cm))
+		cm.Data[cmKey] = "v2"
+		require.NoError(t, f.Client().Update(ctx, &cm))
+
+		// should not reload while the mounted file still has the old content
+		for range 5 {
+			time.Sleep(framework.CommonInterval)
+			require.Equal(t, pidBefore, f.HAProxyPid(t))
+		}
+
+		require.NoError(t, os.WriteFile(mountFile, []byte("v2"), 0644))
 		require.EventuallyWithT(t, func(collect *assert.CollectT) {
 			assert.NotEqual(collect, pidBefore, f.HAProxyPid(t))
 		}, framework.CommonTimeout, framework.CommonInterval)

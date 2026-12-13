@@ -23,6 +23,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -419,18 +420,18 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		configLog.Info("watching for global config options - --configmap was defined", "configmap", opt.ConfigMap)
 	}
 
-	var reloadConfigMaps []string
+	reloadConfigMaps := make(map[string]string)
 	for _, entry := range strings.Split(opt.ReloadOnConfigMapChange, ",") {
 		entry = strings.TrimSpace(entry)
 		if entry == "" {
 			continue
 		}
-		ns, name, err := cache.SplitMetaNamespaceKey(entry)
-		if err != nil || ns == "" || name == "" {
-			return nil, fmt.Errorf("--reload-on-configmap-change entry %q must be in namespace/name format", entry)
+		name, dir, err := parseReloadConfigMap(entry)
+		if err != nil {
+			return nil, err
 		}
-		reloadConfigMaps = append(reloadConfigMaps, entry)
-		configLog.Info("will reload HAProxy on configmap change", "configmap", entry)
+		reloadConfigMaps[name] = dir
+		configLog.Info("will reload HAProxy on configmap change", "configmap", name, "mount-dir", dir)
 	}
 
 	if opt.DefaultSvc != "" {
@@ -887,6 +888,29 @@ func parseIP(ipAddr string) (v4, v6 bool) {
 	return false, false
 }
 
+// parseReloadConfigMap parses an entry of --reload-on-configmap-change in the
+// namespace/name[=/mount/dir] format. The optional mount dir is the directory
+// where the ConfigMap is mounted in the controller container.
+func parseReloadConfigMap(entry string) (name, dir string, err error) {
+	name, dir, hasDir := strings.Cut(entry, "=")
+	ns, cmName, err := cache.SplitMetaNamespaceKey(name)
+	if err != nil || ns == "" || cmName == "" {
+		return "", "", fmt.Errorf("--reload-on-configmap-change entry %q must be in namespace/name[=/mount/dir] format", entry)
+	}
+	if !hasDir {
+		return name, "", nil
+	}
+	if !filepath.IsAbs(dir) {
+		return "", "", fmt.Errorf("--reload-on-configmap-change entry %q must have an absolute path as the mount dir", entry)
+	}
+	if stat, err := os.Stat(dir); err != nil {
+		return "", "", fmt.Errorf("--reload-on-configmap-change entry %q has an invalid mount dir: %w", entry, err)
+	} else if !stat.IsDir() {
+		return "", "", fmt.Errorf("--reload-on-configmap-change entry %q has a mount dir that is not a directory", entry)
+	}
+	return name, dir, nil
+}
+
 // Config ...
 type Config struct {
 	AcmeCheckPeriod          time.Duration
@@ -947,7 +971,7 @@ type Config struct {
 	PublishService           string
 	RateLimitUpdate          float64
 	ReadyzURL                string
-	ReloadConfigMaps         []string
+	ReloadConfigMaps         map[string]string
 	ReloadInterval           time.Duration
 	ReloadRetry              time.Duration
 	ReloadStrategy           string
