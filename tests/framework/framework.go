@@ -1160,8 +1160,7 @@ func (*framework) CreateAuthzServer(ctx context.Context, t *testing.T, o ...opti
 	opt := options.ParseAuthzOptions(o...)
 	serverPort := RandomPort()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	startHTTPServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if opt.AuthzKey != "" && r.Header.Get(opt.AuthzKey) != opt.AuthzValue {
 			w.Header().Set("X-Authz", "Unauthorized")
 			w.Header().Set("X-Fail", "error")
@@ -1173,8 +1172,7 @@ func (*framework) CreateAuthzServer(ctx context.Context, t *testing.T, o ...opti
 		w.Header().Set("X-succeed", "ok")
 		w.Header().Set("X-Extra", "succeed")
 		w.WriteHeader(http.StatusOK)
-	})
-	startHTTPServer(t, mux, serverPort)
+	}), serverPort)
 
 	return serverPort
 }
@@ -1186,10 +1184,9 @@ func (*framework) CreateHTTPServer(ctx context.Context, t *testing.T, serverName
 	opt := options.ParseServerOptions(o...)
 	serverPort := RandomPort()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	handleEchoserver := func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(opt.ResponseDelay)
-		content := fmt.Sprintf("echoserver: %s %d %s\n", serverName, serverPort, r.URL.Path)
+		content := fmt.Sprintf("echoserver: %s %d %s\n", serverName, serverPort, r.RequestURI)
 		for name, values := range r.Header {
 			for _, value := range values {
 				content += fmt.Sprintf("%s=%s\n", name, value)
@@ -1197,8 +1194,8 @@ func (*framework) CreateHTTPServer(ctx context.Context, t *testing.T, serverName
 		}
 		_, err := w.Write([]byte(content))
 		assert.NoError(t, err)
-	})
-	mux.HandleFunc("/echo", func(w http.ResponseWriter, r *http.Request) {
+	}
+	handleWebsocket := func(w http.ResponseWriter, r *http.Request) {
 		upgrader := websocket.Upgrader{}
 		ws, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
@@ -1221,13 +1218,21 @@ func (*framework) CreateHTTPServer(ctx context.Context, t *testing.T, serverName
 				opt.WSMessage <- string(msg)
 			}
 		}
-	})
-	startHTTPServer(t, mux, serverPort, o...)
+	}
+
+	startHTTPServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/echo":
+			handleWebsocket(w, r)
+		default:
+			handleEchoserver(w, r)
+		}
+	}), serverPort, o...)
 
 	return serverPort
 }
 
-func startHTTPServer(t *testing.T, mux *http.ServeMux, serverPort int32, o ...options.Server) {
+func startHTTPServer(t *testing.T, handler http.Handler, serverPort int32, o ...options.Server) {
 	opt := options.ParseServerOptions(o...)
 	var tlsConfig *tls.Config
 	if len(opt.Certs) > 0 {
@@ -1241,7 +1246,7 @@ func startHTTPServer(t *testing.T, mux *http.ServeMux, serverPort int32, o ...op
 	}
 	server := http.Server{
 		Addr:      fmt.Sprintf(":%d", serverPort),
-		Handler:   mux,
+		Handler:   handler,
 		TLSConfig: tlsConfig,
 	}
 	t.Logf("creating http server at :%d\n", serverPort)

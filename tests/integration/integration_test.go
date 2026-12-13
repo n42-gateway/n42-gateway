@@ -310,7 +310,6 @@ func TestIntegrationIngress(t *testing.T) {
 			rewrote   string
 			skipBegin bool
 			skipExact bool
-			redir     bool
 		}{
 			"classic-doc-test01": {strPath: "/abc", rewrite: "/", reqPath: "/abc", rewrote: "/"},
 			"classic-doc-test02": {strPath: "/abc", rewrite: "/", reqPath: "/abc/", rewrote: "/", skipExact: true},
@@ -333,8 +332,8 @@ func TestIntegrationIngress(t *testing.T) {
 			"str-test09": {strPath: "/app", rewrite: "/v1", reqPath: "/app/", rewrote: "/v1/", skipExact: true},
 			"str-test10": {strPath: "/app", rewrite: "/v1", reqPath: "/app/sub", rewrote: "/v1/sub", skipExact: true},
 			"str-test11": {strPath: "/app", rewrite: "/v1/", reqPath: "/app", rewrote: "/v1/"},
-			"str-test12": {strPath: "/app", rewrite: "/v1/", reqPath: "/app/", skipExact: true, redir: true},    // /v1//
-			"str-test13": {strPath: "/app", rewrite: "/v1/", reqPath: "/app/sub", skipExact: true, redir: true}, // /v1//sub
+			"str-test12": {strPath: "/app", rewrite: "/v1/", reqPath: "/app/", rewrote: "/v1//", skipExact: true},
+			"str-test13": {strPath: "/app", rewrite: "/v1/", reqPath: "/app/sub", rewrote: "/v1//sub", skipExact: true},
 			// "str-test14": {strPath: "/app/", rewrite: "/", reqPath: "/app", rewrote: "/", skipExact: true, skipBegin: true}, // TODO Prefix should pass, missing split per path type
 			"str-test15": {strPath: "/app/", rewrite: "/", reqPath: "/app/", rewrote: "/"},
 			"str-test16": {strPath: "/app/", rewrite: "/", reqPath: "/app/sub", rewrote: "/sub", skipExact: true},
@@ -352,9 +351,9 @@ func TestIntegrationIngress(t *testing.T) {
 			"regex-test04": {regexPath: "/(.+)", rewrite: "/v1/\\1", reqPath: "/app/sub", rewrote: "/v1/app/sub"},
 			"regex-test05": {regexPath: "/(.+)", rewrite: "/v1/\\1", reqPath: "/app/sub/", rewrote: "/v1/app/sub/"},
 			"regex-test06": {regexPath: "/(.+)", rewrite: "/\\1/v1", reqPath: "/app", rewrote: "/app/v1"},
-			"regex-test07": {regexPath: "/(.+)", rewrite: "/\\1/v1", reqPath: "/app/", redir: true}, // /app//v1
+			"regex-test07": {regexPath: "/(.+)", rewrite: "/\\1/v1", reqPath: "/app/", rewrote: "/app//v1"},
 			"regex-test08": {regexPath: "/(.+)", rewrite: "/\\1/v1", reqPath: "/app/sub", rewrote: "/app/sub/v1"},
-			"regex-test09": {regexPath: "/(.+)", rewrite: "/\\1/v1", reqPath: "/app/sub/", redir: true}, // /app/sub//v1
+			"regex-test09": {regexPath: "/(.+)", rewrite: "/\\1/v1", reqPath: "/app/sub/", rewrote: "/app/sub//v1"},
 			"regex-test10": {regexPath: "/(.+)/(.*)", rewrite: "/v1/\\1/\\2", reqPath: "/app/", rewrote: "/v1/app/"},
 			"regex-test11": {regexPath: "/(.+)/(.*)", rewrite: "/v1/\\1/\\2", reqPath: "/app/sub", rewrote: "/v1/app/sub"},
 			"regex-test12": {regexPath: "/(.+)/(.*)", rewrite: "/v1/\\1/\\2", reqPath: "/app/sub/", rewrote: "/v1/app/sub/"},
@@ -371,7 +370,7 @@ func TestIntegrationIngress(t *testing.T) {
 			"regex-test23": {regexPath: "/([^/]+)(/.*)?", rewrite: "/\\1/v1\\2", reqPath: "/app/sub/", rewrote: "/app/v1/sub/"},
 		}
 
-		req := func(t *testing.T, pathType, ingPath, rewrite, reqPath, rewrote string, redir bool) {
+		req := func(t *testing.T, pathType, ingPath, rewrite, reqPath, rewrote string) {
 			svc := f.CreateService(ctx, t, httpServerPort)
 			_, hostname := f.CreateIngress(ctx, t, svc,
 				options.CustomObject(func(o client.Object) {
@@ -383,17 +382,9 @@ func TestIntegrationIngress(t *testing.T) {
 				options.AddConfigKeyAnnotation(ingtypes.BackPathType, pathType),
 			)
 			code := []int{http.StatusOK}
-			if redir {
-				// status code found on go server implementations in case of a non normalized path
-				code = []int{http.StatusMovedPermanently, http.StatusTemporaryRedirect}
-			}
 			res := f.Request(ctx, t, http.MethodGet, hostname, reqPath, options.ExpectResponseCode(code...))
-			if redir {
-				assert.False(t, res.EchoResponse.Parsed)
-			} else {
-				assert.True(t, res.EchoResponse.Parsed)
-				assert.Equal(t, rewrote, res.EchoResponse.Path)
-			}
+			assert.True(t, res.EchoResponse.Parsed)
+			assert.Equal(t, rewrote, res.EchoResponse.Path)
 		}
 
 		for name, test := range testCases {
@@ -409,14 +400,14 @@ func TestIntegrationIngress(t *testing.T) {
 						}
 						t.Run(pathType, func(t *testing.T) {
 							t.Parallel()
-							req(t, pathType, test.strPath, test.rewrite, test.reqPath, test.rewrote, test.redir)
+							req(t, pathType, test.strPath, test.rewrite, test.reqPath, test.rewrote)
 						})
 					}
 				} else {
 					pathType := "regex"
 					t.Run(pathType, func(t *testing.T) {
 						t.Parallel()
-						req(t, pathType, test.regexPath, test.rewrite, test.reqPath, test.rewrote, test.redir)
+						req(t, pathType, test.regexPath, test.rewrite, test.reqPath, test.rewrote)
 					})
 				}
 			})
