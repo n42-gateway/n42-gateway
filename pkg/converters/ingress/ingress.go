@@ -36,6 +36,7 @@ import (
 	"github.com/jcmoraisjr/haproxy-ingress/pkg/haproxy"
 	hatypes "github.com/jcmoraisjr/haproxy-ingress/pkg/haproxy/types"
 	"github.com/jcmoraisjr/haproxy-ingress/pkg/types"
+	"github.com/jcmoraisjr/haproxy-ingress/pkg/utils"
 )
 
 // Config ...
@@ -297,6 +298,10 @@ func (c *converter) trackAddedIngress() {
 			ctx = convtypes.ResourceHATCPService
 		}
 		for _, rule := range ing.Spec.Rules {
+			if utils.HasControlByte(rule.Host) {
+				// hostname having invalid chars are removed from the configuration
+				continue
+			}
 			c.tracker.TrackNames(convtypes.ResourceIngress, name, ctx, normalizeHostname(rule.Host, port))
 			if rule.HTTP != nil {
 				for _, path := range rule.HTTP.Paths {
@@ -383,12 +388,20 @@ func (c *converter) syncIngressHTTP(source *annotations.Source, ing *networking.
 		if rule.HTTP == nil {
 			continue
 		}
+		if utils.HasControlByte(rule.Host) {
+			c.logger.Warn("skipping invalid hostname value on %v: %s", source, utils.ReplaceControlBytes(rule.Host))
+			continue
+		}
 		hostname := normalizeHostname(rule.Host, 0)
 		ingressClass := c.readIngressClass(source, ing.Spec.IngressClassName)
 		sslpassthrough, _ := strconv.ParseBool(annHost[ingtypes.HostSSLPassthrough])
 		host := c.addHost(hostname, source, annHost)
 		for _, path := range rule.HTTP.Paths {
 			uri := path.Path
+			if utils.HasControlByte(uri) {
+				c.logger.Warn("skipping invalid path value on %v: %s", source, utils.ReplaceControlBytes(uri))
+				continue
+			}
 			if uri == "" {
 				uri = "/"
 			}
@@ -497,6 +510,9 @@ func (c *converter) syncIngressHTTP(source *annotations.Source, ing *networking.
 
 func (c *converter) syncIngressTCP(source *annotations.Source, ing *networking.Ingress, tcpServicePort int, annTCP, annBack map[string]string) {
 	addIngressBackend := func(rawHostname string, ingressBackend *networking.IngressBackend) error {
+		if utils.HasControlByte(rawHostname) {
+			return fmt.Errorf("skipping invalid hostname value on %v: %s", source, utils.ReplaceControlBytes(rawHostname))
+		}
 		hostname := normalizeHostname(rawHostname, tcpServicePort)
 		tcpService, err := c.addTCPService(source, hostname, annTCP)
 		if err != nil {
