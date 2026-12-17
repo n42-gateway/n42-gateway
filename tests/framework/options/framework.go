@@ -22,9 +22,19 @@ func OptOverride(optOverride OptOverrideCallback) Framework {
 	}
 }
 
+// ControllerUser runs the controller as an envtest user without any
+// permission, see the framework's Grant* helpers. Fixtures still use the
+// admin client.
+func ControllerUser(name string) Framework {
+	return func(o *frameworkOpt) {
+		o.ControllerUser = name
+	}
+}
+
 type frameworkOpt struct {
-	CRDPaths    []string
-	OptOverride OptOverrideCallback
+	CRDPaths       []string
+	OptOverride    OptOverrideCallback
+	ControllerUser string
 }
 
 func ParseFrameworkOptions(opts ...Framework) (opt frameworkOpt) {

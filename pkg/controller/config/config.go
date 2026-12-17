@@ -325,6 +325,21 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		Name:      os.Getenv("POD_NAME"),
 	}
 
+	rbacReq := newRBACRequirements(watchNamespaces, controllerPod.Namespace, cachedAPIs{
+		ingress:        opt.WatchIngress,
+		ingressClass:   opt.WatchIngress && !opt.DisableIngressClassAPI,
+		gateway:        hasGateway,
+		tlsRoute:       hasTLSRouteV1 || hasTLSRouteA2,
+		tcpRoute:       hasTCPRouteV1 || hasTCPRouteA2,
+		referenceGrant: hasGrantV1 || hasGrantB1,
+		// the status comes from the nodes of the controller pods
+		nodes: opt.UpdateStatus && opt.PublishService == "" && len(publishAddressHostnames)+len(publishAddressIPs) == 0,
+	})
+	watchNamespaces, err := checkPermissions(ctx, configLog, kubeConfig, opt.RBACCheckTimeout, rbacReq)
+	if err != nil {
+		return nil, err
+	}
+
 	controllerPodSelector, controllerNodeName, err := getControllerPod(ctx, configLog, client, controllerPod)
 	if err != nil {
 		return nil, fmt.Errorf("error getting controller pod selector: %w", err)
@@ -477,20 +492,6 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 			configLog.Info("service validated as assigned with externalIP", "service", svc)
 		} else {
 			configLog.Info("service validated as source of address status", "service", svc)
-		}
-	}
-
-	if len(watchNamespaces) > 0 {
-		for _, ns := range watchNamespaces {
-			_, err := client.NetworkingV1().Ingresses(ns).List(ctx, metav1.ListOptions{Limit: 1})
-			if err != nil {
-				return nil, fmt.Errorf("no namespace with name '%s' found: %w", ns, err)
-			}
-		}
-	} else {
-		_, err := client.CoreV1().Services("default").List(ctx, metav1.ListOptions{})
-		if err != nil {
-			return nil, fmt.Errorf("error connecting to the apiserver: %w", err)
 		}
 	}
 

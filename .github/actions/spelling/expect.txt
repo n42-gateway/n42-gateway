@@ -54,6 +54,7 @@ clientcmdapi
 clientgoscheme
 clientkey
 clientset
+clienttesting
 clisock
 closeissues
 CLUSTERIP
