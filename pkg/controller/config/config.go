@@ -19,6 +19,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -446,6 +447,18 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		configLog.Info("will reload HAProxy on configmap change", "configmap", name, "mount-dir", dir)
 	}
 
+	if len(watchNamespaces) > 0 && controllerPod.Namespace == "" {
+		// the ConfigMap cache would have no namespace, which means all namespaces
+		return nil, fmt.Errorf("POD_NAMESPACE envvar should be configured when --watch-namespaces is used")
+	}
+
+	configMapRefs := []string{opt.ConfigMap, opt.TCPConfigMapName}
+	if opt.AcmeServer {
+		configMapRefs = append(configMapRefs, acmeTokenConfigMapNamespaceName)
+	}
+	configMapRefs = append(configMapRefs, slices.Sorted(maps.Keys(reloadConfigMaps))...)
+	configMapNamespaces := referenceNamespaces(controllerPod.Namespace, configMapRefs...)
+
 	rbacReq := newRBACRequirements(watchNamespaces, controllerPod.Namespace, cachedAPIs{
 		ingress:        opt.WatchIngress,
 		ingressClass:   opt.WatchIngress && !opt.DisableIngressClassAPI,
@@ -456,7 +469,8 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		// the status comes from the nodes of the controller pods
 		nodes: opt.UpdateStatus && opt.PublishService == "" && len(publishAddressHostnames)+len(publishAddressIPs) == 0,
 	})
-	watchNamespaces, err = checkPermissions(ctx, configLog, kubeConfig, rbacReq)
+	rbacReq.configMapNamespaces = configMapNamespaces
+	watchNamespaces, err = checkPermissions(ctx, configLog, kubeConfig, rbacReq, commandLineRefs(opt, acmeSecretKeyNamespaceName))
 	if err != nil {
 		return nil, err
 	}
@@ -587,6 +601,7 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		BackendShards:            opt.BackendShards,
 		BucketsResponseTime:      opt.BucketsResponseTime,
 		ConfigMapName:            opt.ConfigMap,
+		ConfigMapNamespaces:      configMapNamespaces,
 		ConfigurationClass:       opt.ConfigurationClass,
 		ConnectionTimeout:        opt.ConnectionTimeout,
 		ControllerName:           controllerName,
@@ -956,6 +971,7 @@ type Config struct {
 	BackendShards            int
 	BucketsResponseTime      []float64
 	ConfigMapName            string
+	ConfigMapNamespaces      []string
 	ConfigurationClass       string
 	ConnectionTimeout        time.Duration
 	ControllerName           string
