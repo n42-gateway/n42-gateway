@@ -36,8 +36,11 @@ func Run(cfg *config.Config) error {
 
 	launchLog.Info("configuring manager")
 	var defaultNamespaces map[string]cache.Config
-	if cfg.WatchNamespace != "" {
-		defaultNamespaces = map[string]cache.Config{cfg.WatchNamespace: {}}
+	if len(cfg.WatchNamespaces) > 0 {
+		defaultNamespaces = make(map[string]cache.Config, len(cfg.WatchNamespaces))
+		for _, ns := range cfg.WatchNamespaces {
+			defaultNamespaces[ns] = cache.Config{}
+		}
 	}
 	mgr, err := ctrl.NewManager(cfg.KubeConfig, ctrl.Options{
 		Logger:                  rootLogger.WithName("manager"),
