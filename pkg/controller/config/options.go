@@ -90,6 +90,7 @@ type Options struct {
 	WaitBeforeUpdate         time.Duration
 	ResyncPeriod             time.Duration
 	WatchNamespace           string
+	WatchNamespaces          string
 	StatsCollectProcPeriod   time.Duration
 	HealthzAddr              string
 	HealthzURL               string
@@ -365,7 +366,11 @@ func (o *Options) AddFlags(fs *flag.FlagSet) {
 	)
 
 	fs.StringVar(&o.WatchNamespace, "watch-namespace", o.WatchNamespace, ""+
-		"Namespace to watch for Ingress. Default is to watch all namespaces.",
+		"DEPRECATED: use --watch-namespaces instead. Namespace to watch for Ingress.",
+	)
+
+	fs.StringVar(&o.WatchNamespaces, "watch-namespaces", o.WatchNamespaces, ""+
+		"Comma-separated list of namespaces to watch. Default is to watch all namespaces.",
 	)
 
 	fs.DurationVar(&o.StatsCollectProcPeriod, "stats-collect-processing-period", o.StatsCollectProcPeriod, ""+
