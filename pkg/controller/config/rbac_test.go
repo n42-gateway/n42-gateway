@@ -188,6 +188,7 @@ func TestCheckRBAC(t *testing.T) {
 		allowed             []string
 		watchNamespaces     []string
 		controllerNamespace string
+		configMapNamespaces []string
 		apiError            bool
 		expected            []string
 		expectedWarnings    []string
@@ -281,6 +282,25 @@ func TestCheckRBAC(t *testing.T) {
 			controllerNamespace: "ingress",
 			expectedErr:         "cannot list/watch configmaps, services, secrets, endpointslices in the controller namespace ingress. The controller needs these to run. Grant them with a Role in ingress and restart",
 		},
+		"list, configmap in another namespace": {
+			allowed:             append(roles("team-a"), grant("platform", configMapsKind)...),
+			watchNamespaces:     []string{"team-a"},
+			controllerNamespace: "ingress",
+			configMapNamespaces: []string{"ingress", "platform"},
+			expected:            []string{"team-a"},
+		},
+		"list, configmap in another namespace denied": {
+			allowed:             roles("team-a"),
+			watchNamespaces:     []string{"team-a"},
+			controllerNamespace: "ingress",
+			configMapNamespaces: []string{"ingress", "platform"},
+			expectedErr:         "cannot list/watch configmaps in namespace platform, where a ConfigMap named on the command line is. Grant them with a Role in platform and restart",
+		},
+		"all namespaces, configmap in another namespace": {
+			allowed:             slices.Concat(clusterRole, controllerRole),
+			controllerNamespace: "ingress",
+			configMapNamespaces: []string{"ingress", "platform"},
+		},
 		"no controller namespace": {
 			allowed:         roles("team-a"),
 			watchNamespaces: []string{"team-a"},
@@ -304,6 +324,7 @@ func TestCheckRBAC(t *testing.T) {
 				controllerNamespace: test.controllerNamespace,
 				kinds:               kinds,
 				clusterKinds:        clusterKinds,
+				configMapNamespaces: test.configMapNamespaces,
 			})
 			if test.expectedErr != "" {
 				assert.EqualError(t, err, test.expectedErr)
@@ -312,6 +333,58 @@ func TestCheckRBAC(t *testing.T) {
 			}
 			assert.Equal(t, test.expected, namespaces)
 			assert.Equal(t, test.expectedWarnings, warnings)
+		})
+	}
+}
+
+func TestReferenceNamespaces(t *testing.T) {
+	assert.Equal(t, []string{"ingress", "platform", "tcp"},
+		referenceNamespaces("ingress", "platform/global", "", "ingress/acme", "tcp/services", "platform/reload", "no-namespace"))
+	assert.Equal(t, []string{"platform"}, referenceNamespaces("", "platform/global"))
+	assert.Empty(t, referenceNamespaces(""))
+}
+
+func TestSecretContent(t *testing.T) {
+	assert.Equal(t, "certs/wildcard", secretContent("certs/wildcard"))
+	assert.Equal(t, "certs/wildcard", secretContent("secret://certs/wildcard"))
+	assert.Equal(t, "", secretContent("file:///etc/certs/wildcard.pem"))
+	assert.Equal(t, "", secretContent(""))
+}
+
+func TestCheckCommandLineRefs(t *testing.T) {
+	testCases := map[string]struct {
+		ref         commandLineRef
+		expectedErr string
+	}{
+		"not set": {
+			ref: commandLineRef{flag: "default-ssl-certificate", kind: "Secret"},
+		},
+		"no namespace": {
+			ref: commandLineRef{flag: "default-ssl-certificate", kind: "Secret", name: "wildcard"},
+		},
+		"controller namespace": {
+			ref: commandLineRef{flag: "default-ssl-certificate", kind: "Secret", name: "ingress/wildcard"},
+		},
+		"watched namespace": {
+			ref: commandLineRef{flag: "default-ssl-certificate", kind: "Secret", name: "team-a/wildcard"},
+		},
+		"not watched": {
+			ref:         commandLineRef{flag: "default-ssl-certificate", kind: "Secret", name: "certs/wildcard"},
+			expectedErr: "cannot read Secret 'certs/wildcard' of --default-ssl-certificate: namespace certs is not listed in --watch-namespaces. Add certs to --watch-namespaces, which also serves its Ingress and Gateway resources, or move the Secret to the controller namespace ingress or to a listed namespace",
+		},
+		"listed without access": {
+			ref:         commandLineRef{flag: "default-backend-service", kind: "Service", name: "team-c/backend"},
+			expectedErr: "cannot read Service 'team-c/backend' of --default-backend-service: namespace team-c is listed in --watch-namespaces, but the controller has no access to it, see the warning above",
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			err := checkCommandLineRefs([]commandLineRef{test.ref}, []string{"team-a", "team-c"}, []string{"team-a"}, "ingress")
+			if test.expectedErr != "" {
+				assert.EqualError(t, err, test.expectedErr)
+			} else {
+				assert.NoError(t, err)
+			}
 		})
 	}
 }

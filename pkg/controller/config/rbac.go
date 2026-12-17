@@ -70,6 +70,8 @@ type rbacRequirements struct {
 	// kinds are cached in each watched namespace, or cluster-wide
 	kinds        []schema.GroupResource
 	clusterKinds []schema.GroupResource
+	// cached along the controller namespace with --watch-namespaces
+	configMapNamespaces []string
 }
 
 func newRBACRequirements(watchNamespaces []string, controllerNamespace string, apis cachedAPIs) rbacRequirements {
@@ -141,6 +143,19 @@ func (req rbacRequirements) requiredChecks() []rbacCheck {
 			err: func(denied string) error {
 				return fmt.Errorf("cannot list/watch %s in the controller namespace %s. "+
 					"The controller needs these to run. Grant them with a Role in %s and restart", denied, ns, ns)
+			},
+		})
+	}
+	for _, ns := range req.configMapNamespaces {
+		if ns == req.controllerNamespace {
+			continue
+		}
+		checks = append(checks, rbacCheck{
+			namespace: ns,
+			kinds:     []schema.GroupResource{configMapsKind},
+			err: func(string) error {
+				return fmt.Errorf("cannot list/watch configmaps in namespace %s, where a ConfigMap named on the command line is. "+
+					"Grant them with a Role in %s and restart", ns, ns)
 			},
 		})
 	}
@@ -243,8 +258,9 @@ func checkRBACRetry(ctx context.Context, log logr.Logger, timeout time.Duration,
 
 // checkPermissions runs the startup RBAC check, logs its warnings, and
 // returns the watched namespaces the controller has access to, nil for all
-// namespaces.
-func checkPermissions(ctx context.Context, log logr.Logger, kubeConfig *rest.Config, timeout time.Duration, req rbacRequirements) ([]string, error) {
+// namespaces. With --watch-namespaces it also checks that refs point to the
+// controller namespace or to a watched namespace.
+func checkPermissions(ctx context.Context, log logr.Logger, kubeConfig *rest.Config, timeout time.Duration, req rbacRequirements, refs []commandLineRef) ([]string, error) {
 	reviews, err := newSelfSubjectAccessReviews(kubeConfig)
 	if err != nil {
 		return nil, err
@@ -255,6 +271,12 @@ func checkPermissions(ctx context.Context, log logr.Logger, kubeConfig *rest.Con
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(namespaces) > 0 {
+		// read from the cache, which holds only the watched and the controller namespaces
+		if err := checkCommandLineRefs(refs, req.watchNamespaces, namespaces, req.controllerNamespace); err != nil {
+			return nil, err
+		}
 	}
 	return namespaces, nil
 }
@@ -304,4 +326,73 @@ func kindNames(kinds []schema.GroupResource) string {
 		names[i] = kind.Resource
 	}
 	return strings.Join(names, ", ")
+}
+
+// referenceNamespaces returns namespace and the namespaces of the
+// "namespace/name" references, without duplicates.
+func referenceNamespaces(namespace string, refs ...string) []string {
+	var namespaces []string
+	if namespace != "" {
+		namespaces = append(namespaces, namespace)
+	}
+	for _, ref := range refs {
+		ns, _, found := strings.Cut(ref, "/")
+		if found && ns != "" && !slices.Contains(namespaces, ns) {
+			namespaces = append(namespaces, ns)
+		}
+	}
+	return namespaces
+}
+
+// secretContent returns the Secret of a "secret://namespace/name" or
+// "namespace/name" option, or an empty string for a file.
+func secretContent(ref string) string {
+	if proto, content, found := strings.Cut(ref, "://"); found {
+		if proto != "secret" {
+			return ""
+		}
+		return content
+	}
+	return ref
+}
+
+type commandLineRef struct {
+	flag string
+	kind string
+	name string
+}
+
+// commandLineRefs are the Secrets and Services named on the command line.
+func commandLineRefs(opt *Options, acmeSecretKeyName string) []commandLineRef {
+	refs := []commandLineRef{
+		{flag: "default-ssl-certificate", kind: "Secret", name: secretContent(opt.DefSSLCertificate)},
+		{flag: "default-backend-service", kind: "Service", name: opt.DefaultSvc},
+	}
+	if opt.UpdateStatus {
+		refs = append(refs, commandLineRef{flag: "publish-service", kind: "Service", name: opt.PublishService})
+	}
+	if opt.AcmeServer {
+		refs = append(refs, commandLineRef{flag: "acme-secret-key-name", kind: "Secret", name: acmeSecretKeyName})
+	}
+	return refs
+}
+
+// checkCommandLineRefs fails if a reference is outside the controller
+// namespace and the watched namespaces left after the RBAC check.
+func checkCommandLineRefs(refs []commandLineRef, requested, watchNamespaces []string, controllerNamespace string) error {
+	for _, ref := range refs {
+		ns, _, found := strings.Cut(ref.name, "/")
+		if !found || ns == controllerNamespace || slices.Contains(watchNamespaces, ns) {
+			continue
+		}
+		if slices.Contains(requested, ns) {
+			return fmt.Errorf("cannot read %s '%s' of --%s: namespace %s is listed in --watch-namespaces, "+
+				"but the controller has no access to it, see the warning above", ref.kind, ref.name, ref.flag, ns)
+		}
+		return fmt.Errorf("cannot read %s '%s' of --%s: namespace %s is not listed in --watch-namespaces. "+
+			"Add %s to --watch-namespaces, which also serves its Ingress and Gateway resources, "+
+			"or move the %s to the controller namespace %s or to a listed namespace",
+			ref.kind, ref.name, ref.flag, ns, ns, ref.kind, controllerNamespace)
+	}
+	return nil
 }
