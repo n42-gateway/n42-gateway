@@ -164,6 +164,55 @@ func TestIntegrationRBACStartup(t *testing.T) {
 		assert.Equal(t, []string{"team-a", "team-b"}, cfg.WatchNamespaces)
 	})
 
+	t.Run("configmap of the command line in another namespace", func(t *testing.T) {
+		user := "rbac-configmap-ns"
+		grantNamespaces(t, user, rules, "team-a", controllerNamespace)
+		f.GrantNamespace(ctx, t, user, "team-c", []rbacv1.PolicyRule{
+			{APIGroups: []string{""}, Resources: []string{"configmaps"}, Verbs: []string{"list", "watch"}},
+		})
+		tcpConfigMap := func(o *config.Options) { o.TCPConfigMapName = "team-c/tcp-services" }
+
+		cfg, err := f.CreateConfig(ctx, t, options.ControllerUser(user), watchWith("team-a", tcpConfigMap))
+		require.NoError(t, err)
+		assert.Equal(t, []string{controllerNamespace, "team-c"}, cfg.ConfigMapNamespaces)
+	})
+
+	t.Run("configmap of the command line without access exits", func(t *testing.T) {
+		user := "rbac-configmap-denied"
+		grantNamespaces(t, user, rules, "team-a", controllerNamespace)
+		tcpConfigMap := func(o *config.Options) { o.TCPConfigMapName = "team-c/tcp-services" }
+
+		_, err := f.CreateConfig(ctx, t, options.ControllerUser(user), watchWith("team-a", tcpConfigMap))
+		require.EqualError(t, err, "cannot list/watch configmaps in namespace team-c, where a ConfigMap named on the command line is. Grant them with a Role in team-c and restart")
+	})
+
+	t.Run("secret of the command line outside the list exits", func(t *testing.T) {
+		user := "rbac-secret-not-listed"
+		grantNamespaces(t, user, rules, "team-a", controllerNamespace)
+		defaultCert := func(o *config.Options) { o.DefSSLCertificate = "team-c/wildcard" }
+
+		_, err := f.CreateConfig(ctx, t, options.ControllerUser(user), watchWith("team-a", defaultCert))
+		require.ErrorContains(t, err, "cannot read Secret 'team-c/wildcard' of --default-ssl-certificate: namespace team-c is not listed in --watch-namespaces")
+	})
+
+	t.Run("secret of the command line in a listed namespace without access exits", func(t *testing.T) {
+		user := "rbac-secret-denied"
+		grantNamespaces(t, user, rules, "team-a", controllerNamespace)
+		defaultCert := func(o *config.Options) { o.DefSSLCertificate = "team-c/wildcard" }
+
+		_, err := f.CreateConfig(ctx, t, options.ControllerUser(user), watchWith("team-a,team-c", defaultCert))
+		require.ErrorContains(t, err, "cannot read Secret 'team-c/wildcard' of --default-ssl-certificate: namespace team-c is listed in --watch-namespaces, but the controller has no access to it")
+	})
+
+	t.Run("secret of the command line in the controller namespace", func(t *testing.T) {
+		user := "rbac-secret-controller-ns"
+		grantNamespaces(t, user, rules, "team-a", controllerNamespace)
+		defaultCert := func(o *config.Options) { o.DefSSLCertificate = controllerNamespace + "/wildcard" }
+
+		_, err := f.CreateConfig(ctx, t, options.ControllerUser(user), watchWith("team-a", defaultCert))
+		require.NoError(t, err)
+	})
+
 	t.Run("controller namespace denied", func(t *testing.T) {
 		user := "rbac-no-controller-ns"
 		grantNamespaces(t, user, rules, "team-a")

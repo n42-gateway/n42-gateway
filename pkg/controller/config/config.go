@@ -19,6 +19,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -324,6 +325,40 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		Namespace: os.Getenv("POD_NAMESPACE"),
 		Name:      os.Getenv("POD_NAME"),
 	}
+	if len(watchNamespaces) > 0 && controllerPod.Namespace == "" {
+		// the ConfigMap cache would have no namespace, which means all namespaces
+		return nil, fmt.Errorf("POD_NAMESPACE envvar should be configured when --watch-namespaces is used")
+	}
+
+	acmeSecretKeyNamespaceName := opt.AcmeSecretKeyName
+	if !strings.Contains(acmeSecretKeyNamespaceName, "/") {
+		acmeSecretKeyNamespaceName = controllerPod.Namespace + "/" + acmeSecretKeyNamespaceName
+	}
+	acmeTokenConfigMapNamespaceName := opt.AcmeTokenConfigMapName
+	if !strings.Contains(acmeTokenConfigMapNamespaceName, "/") {
+		acmeTokenConfigMapNamespaceName = controllerPod.Namespace + "/" + acmeTokenConfigMapNamespaceName
+	}
+
+	reloadConfigMaps := make(map[string]string)
+	for _, entry := range strings.Split(opt.ReloadOnConfigMapChange, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		name, dir, err := parseReloadConfigMap(entry)
+		if err != nil {
+			return nil, err
+		}
+		reloadConfigMaps[name] = dir
+		configLog.Info("will reload HAProxy on configmap change", "configmap", name, "mount-dir", dir)
+	}
+
+	configMapRefs := []string{opt.ConfigMap, opt.TCPConfigMapName}
+	if opt.AcmeServer {
+		configMapRefs = append(configMapRefs, acmeTokenConfigMapNamespaceName)
+	}
+	configMapRefs = append(configMapRefs, slices.Sorted(maps.Keys(reloadConfigMaps))...)
+	configMapNamespaces := referenceNamespaces(controllerPod.Namespace, configMapRefs...)
 
 	rbacReq := newRBACRequirements(watchNamespaces, controllerPod.Namespace, cachedAPIs{
 		ingress:        opt.WatchIngress,
@@ -335,7 +370,8 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		// the status comes from the nodes of the controller pods
 		nodes: opt.UpdateStatus && opt.PublishService == "" && len(publishAddressHostnames)+len(publishAddressIPs) == 0,
 	})
-	watchNamespaces, err := checkPermissions(ctx, configLog, kubeConfig, opt.RBACCheckTimeout, rbacReq)
+	rbacReq.configMapNamespaces = configMapNamespaces
+	watchNamespaces, err := checkPermissions(ctx, configLog, kubeConfig, opt.RBACCheckTimeout, rbacReq, commandLineRefs(opt, acmeSecretKeyNamespaceName))
 	if err != nil {
 		return nil, err
 	}
@@ -407,15 +443,6 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		return nil, fmt.Errorf("one of --publish-service, --publish-address or POD_NAME envvar should be configured when --update-status=true")
 	}
 
-	acmeSecretKeyNamespaceName := opt.AcmeSecretKeyName
-	if !strings.Contains(acmeSecretKeyNamespaceName, "/") {
-		acmeSecretKeyNamespaceName = controllerPod.Namespace + "/" + acmeSecretKeyNamespaceName
-	}
-	acmeTokenConfigMapNamespaceName := opt.AcmeTokenConfigMapName
-	if !strings.Contains(acmeTokenConfigMapNamespaceName, "/") {
-		acmeTokenConfigMapNamespaceName = controllerPod.Namespace + "/" + acmeTokenConfigMapNamespaceName
-	}
-
 	masterWorkerCfg := opt.MasterWorker
 	if !masterWorkerCfg && opt.MasterSocket != "" {
 		return nil, fmt.Errorf("master-worker mode cannot be disabled when using external haproxy configuration")
@@ -445,20 +472,6 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 			return nil, fmt.Errorf("error reading global ConfigMap '%s': %w", opt.ConfigMap, err)
 		}
 		configLog.Info("watching for global config options - --configmap was defined", "configmap", opt.ConfigMap)
-	}
-
-	reloadConfigMaps := make(map[string]string)
-	for _, entry := range strings.Split(opt.ReloadOnConfigMapChange, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-		name, dir, err := parseReloadConfigMap(entry)
-		if err != nil {
-			return nil, err
-		}
-		reloadConfigMaps[name] = dir
-		configLog.Info("will reload HAProxy on configmap change", "configmap", name, "mount-dir", dir)
 	}
 
 	if opt.DefaultSvc != "" {
@@ -659,6 +672,7 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		WatchIngress:             opt.WatchIngress,
 		WatchIngressWithoutClass: opt.WatchIngressWithoutClass,
 		WatchNamespaces:          watchNamespaces,
+		ConfigMapNamespaces:      configMapNamespaces,
 	}, nil
 }
 
@@ -1029,4 +1043,7 @@ type Config struct {
 	WatchIngressWithoutClass bool
 	// WatchNamespaces are the namespaces to serve; empty means all namespaces.
 	WatchNamespaces []string
+	// ConfigMapNamespaces are the controller namespace and the namespaces of
+	// the ConfigMaps named on the command line.
+	ConfigMapNamespaces []string
 }
