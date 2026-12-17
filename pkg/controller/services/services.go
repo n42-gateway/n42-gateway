@@ -180,6 +180,7 @@ func (s *Services) setup(ctx context.Context) error {
 		HasGateway:       cfg.HasGateway,
 		HasTLSRoute:      cfg.HasTLSRouteA2 || cfg.HasTLSRouteV1,
 		HasTCPRoute:      cfg.HasTCPRouteA2 || cfg.HasTCPRouteV1,
+		PrivateNamespace: cache.privateNamespace,
 	}
 	instance := haproxy.CreateInstance(s.legacylogger.new("haproxy"), instanceOptions)
 	if err := instance.ParseTemplates(); err != nil {
