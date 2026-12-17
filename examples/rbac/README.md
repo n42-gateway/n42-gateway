@@ -8,6 +8,34 @@ with role based access control.
 This example applies to ingress controllers being deployed in an environment with
 [RBAC](https://kubernetes.io/docs/admin/authorization/rbac/) enabled.
 
+## Choosing an example
+
+There are two examples:
+
+* [ingress-controller-rbac.yml](ingress-controller-rbac.yml), cluster-wide: the controller reads
+  Ingress resources, Secrets and the other resources it needs from every namespace. Use it with
+  the default configuration, where the controller watches all namespaces.
+* [namespaced/ingress-controller-rbac.yml](namespaced/ingress-controller-rbac.yml), namespaced:
+  the controller can only read from the namespaces it is configured to watch with
+  `--watch-namespaces`, here `team-a` and `team-b`. Use it when the controller should not be
+  able to read Secrets of every namespace in the cluster. It creates the same objects as the
+  Helm chart with `rbac.scope=namespaced`:
+  * a `ClusterRole` and `ClusterRoleBinding`, `ingress-controller-cluster`, for cluster-scoped
+    resources only, such as IngressClasses;
+  * a `ClusterRole`, `ingress-controller-namespaced`, with the read rules for a watched
+    namespace. It's not bound cluster-wide: a `RoleBinding` in each watched namespace grants it
+    in that namespace only. Watching one more namespace means adding it to
+    `--watch-namespaces` and adding one more `RoleBinding`;
+  * a `Role` and `RoleBinding` in the controller namespace.
+
+  With `--acme-server`, the controller also needs `create` and `update` on `secrets` in the
+  namespaces of the Ingresses that use ACME.
+
+The controller checks its permissions on startup and logs what is missing, see
+[`--watch-namespaces`](https://n42-gateway.github.io/docs/configuration/command-line/#watch-namespaces).
+
+The rest of this page describes the cluster-wide example.
+
 ## Service Account created in this example
 
 One ServiceAccount is created in this example, `ingress-controller`. See
@@ -29,6 +57,7 @@ granted to the ClusterRole:
 * `configmaps`, `endpoints`, `nodes`, `pods`, `secrets`: list, watch
 * `nodes`: get
 * `services`, `ingresses`: get, list, watch
+* `endpointslices`: get, list, watch
 * `events`: create, patch
 * `ingresses/status`: update
 
