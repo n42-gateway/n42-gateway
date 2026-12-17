@@ -1,5 +1,5 @@
 /*
-Copyright 2022 The HAProxy Ingress Controller Authors.
+Copyright 2022 The N42 Gateway Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -25,6 +25,7 @@ import (
 	"net"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/go-logr/logr"
@@ -56,6 +57,9 @@ func createCacheFacade(ctx context.Context, client client.Client, config *config
 		sslCerts:  sslCerts,
 		dynconfig: dynconfig,
 	}
+	if len(config.WatchNamespaces) > 0 && !slices.Contains(config.WatchNamespaces, config.ControllerPod.Namespace) {
+		c.privateNamespace = config.ControllerPod.Namespace
+	}
 	svcleader.addSubscriber(func(_ context.Context, isLeader bool) { c.leader = isLeader })
 	return c
 }
@@ -69,6 +73,9 @@ type c struct {
 	sslCerts  *SSL
 	dynconfig *convtypes.DynamicConfig
 	leader    bool
+	// The controller's Namespace when --watch-namespaces doesn't list it, empty otherwise.
+	// Ingress and Gateway resources can't reference Secrets or Services in it.
+	privateNamespace string
 }
 
 func (c *c) get(key string, obj client.Object) error {
@@ -91,7 +98,7 @@ func (c *c) createOrUpdate(obj client.Object) error {
 	return nil
 }
 
-func buildResourceName(defaultNamespace, kind, resourceName string, allowCrossNamespace bool) (string, string, error) {
+func (c *c) buildResourceName(defaultNamespace, kind, resourceName string, allowCrossNamespace bool) (string, string, error) {
 	ns, name, err := cache.SplitMetaNamespaceKey(resourceName)
 	if err != nil {
 		return "", "", err
@@ -101,6 +108,9 @@ func buildResourceName(defaultNamespace, kind, resourceName string, allowCrossNa
 	}
 	if ns == "" {
 		return defaultNamespace, name, nil
+	}
+	if ns != defaultNamespace && ns == c.privateNamespace {
+		return "", "", fmt.Errorf("trying to read %s '%s' from the controller namespace, which is not listed in --watch-namespaces", kind, resourceName)
 	}
 	if allowCrossNamespace || ns == defaultNamespace {
 		return ns, name, nil
@@ -450,7 +460,7 @@ func (c *c) GetReferenceGrantList() ([]*gatewayv1.ReferenceGrant, error) {
 }
 
 func (c *c) GetService(defaultNamespace, serviceName string) (*api.Service, error) {
-	namespace, name, err := buildResourceName(defaultNamespace, "service", serviceName, c.dynconfig.CrossNamespaceServices)
+	namespace, name, err := c.buildResourceName(defaultNamespace, "service", serviceName, c.dynconfig.CrossNamespaceServices)
 	if err != nil {
 		return nil, err
 	}
@@ -579,7 +589,7 @@ func (c *c) GetTLSSecretPath(defaultNamespace, secretName string, track []convty
 	} else if proto != "secret" {
 		return file, fmt.Errorf("unsupported protocol: %s", proto)
 	}
-	namespace, name, err := buildResourceName(defaultNamespace, "secret", content, c.dynconfig.CrossNamespaceSecretCertificate)
+	namespace, name, err := c.buildResourceName(defaultNamespace, "secret", content, c.dynconfig.CrossNamespaceSecretCertificate)
 	if err != nil {
 		return file, err
 	}
@@ -629,7 +639,7 @@ func (c *c) GetCASecretPath(defaultNamespace, secretName string, track []convtyp
 	} else if proto != "secret" {
 		return ca, crl, fmt.Errorf("unsupported protocol: %s", proto)
 	}
-	namespace, name, err := buildResourceName(defaultNamespace, "secret", content, c.dynconfig.CrossNamespaceSecretCA)
+	namespace, name, err := c.buildResourceName(defaultNamespace, "secret", content, c.dynconfig.CrossNamespaceSecretCA)
 	if err != nil {
 		return ca, crl, err
 	}
@@ -667,7 +677,7 @@ func (c *c) GetDHSecretPath(defaultNamespace, secretName string) (file convtypes
 	} else if proto != "secret" {
 		return file, fmt.Errorf("unsupported protocol: %s", proto)
 	}
-	namespace, name, err := buildResourceName(defaultNamespace, "secret", content, true)
+	namespace, name, err := c.buildResourceName(defaultNamespace, "secret", content, true)
 	if err != nil {
 		return file, err
 	}
@@ -694,7 +704,7 @@ func (c *c) GetPasswdSecretContent(defaultNamespace, secretName string, track []
 	} else if proto != "secret" {
 		return nil, fmt.Errorf("unsupported protocol: %s", proto)
 	}
-	namespace, name, err := buildResourceName(defaultNamespace, "secret", content, c.dynconfig.CrossNamespaceSecretPasswd)
+	namespace, name, err := c.buildResourceName(defaultNamespace, "secret", content, c.dynconfig.CrossNamespaceSecretPasswd)
 	if err != nil {
 		return nil, err
 	}

@@ -506,10 +506,6 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		return nil, fmt.Errorf("resync period (%vs) is too low", opt.ResyncPeriod.Seconds())
 	}
 
-	if len(watchNamespaces) > 0 && opt.AllowCrossNamespace {
-		return nil, fmt.Errorf("cannot use --watch-namespace if --allow-cross-namespace is true")
-	}
-
 	var annPrefixList []string
 	for _, prefix := range strings.Split(opt.AnnPrefix, ",") {
 		prefix = strings.TrimSpace(prefix)
