@@ -1,5 +1,5 @@
 /*
-Copyright 2022 The HAProxy Ingress Controller Authors.
+Copyright 2022 The N42 Gateway Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -36,7 +36,6 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/buffer"
 	"go.uber.org/zap/zapcore"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -151,7 +150,15 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		"controller-repo", versionInfo.Repository,
 	)
 
+	watchNamespaces := parseWatchNamespaces(opt.WatchNamespaces, opt.WatchNamespace)
+
 	// deprecated area
+	if opt.WatchNamespace != "" {
+		configLog.Info(fmt.Sprintf("DEPRECATED: --watch-namespace will be removed in a future release, use --watch-namespaces=%s instead", opt.WatchNamespace))
+		if opt.WatchNamespaces != "" {
+			configLog.Info("WARNING: both --watch-namespace and --watch-namespaces are set, watching the namespaces of both")
+		}
+	}
 	if opt.AcmeElectionID != "" {
 		configLog.Info("DEPRECATED: --acme-election-id is ignored, acme and status update leader uses the same ID from --election-id command-line option.")
 	}
@@ -468,10 +475,12 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		}
 	}
 
-	if opt.WatchNamespace != "" {
-		_, err := client.NetworkingV1().Ingresses(opt.WatchNamespace).List(ctx, metav1.ListOptions{Limit: 1})
-		if err != nil {
-			return nil, fmt.Errorf("no namespace with name '%s' found: %w", opt.WatchNamespace, err)
+	if len(watchNamespaces) > 0 {
+		for _, ns := range watchNamespaces {
+			_, err := client.NetworkingV1().Ingresses(ns).List(ctx, metav1.ListOptions{Limit: 1})
+			if err != nil {
+				return nil, fmt.Errorf("no namespace with name '%s' found: %w", ns, err)
+			}
 		}
 	} else {
 		_, err := client.CoreV1().Services("default").List(ctx, metav1.ListOptions{})
@@ -496,7 +505,7 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		return nil, fmt.Errorf("resync period (%vs) is too low", opt.ResyncPeriod.Seconds())
 	}
 
-	if opt.WatchNamespace != corev1.NamespaceAll && opt.AllowCrossNamespace {
+	if len(watchNamespaces) > 0 && opt.AllowCrossNamespace {
 		return nil, fmt.Errorf("cannot use --watch-namespace if --allow-cross-namespace is true")
 	}
 
@@ -646,8 +655,24 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		WaitBeforeUpdate:         opt.WaitBeforeUpdate,
 		WatchIngress:             opt.WatchIngress,
 		WatchIngressWithoutClass: opt.WatchIngressWithoutClass,
-		WatchNamespace:           opt.WatchNamespace,
+		WatchNamespaces:          watchNamespaces,
 	}, nil
+}
+
+// parseWatchNamespaces merges --watch-namespaces and the deprecated
+// --watch-namespace. An empty list means all namespaces.
+func parseWatchNamespaces(watchNamespaces, watchNamespace string) []string {
+	var namespaces []string
+	seen := make(map[string]bool)
+	for _, ns := range append(strings.Split(watchNamespaces, ","), watchNamespace) {
+		ns = strings.TrimSpace(ns)
+		// an empty item would mean all namespaces to the client
+		if ns != "" && !seen[ns] {
+			seen[ns] = true
+			namespaces = append(namespaces, ns)
+		}
+	}
+	return namespaces
 }
 
 func newZapLogger(logDev bool, logLevel int, logCaller, logEnableStacktrace bool, logEncoder, logEncodeTime string) (logr.Logger, error) {
@@ -998,5 +1023,6 @@ type Config struct {
 	WaitBeforeUpdate         time.Duration
 	WatchIngress             bool
 	WatchIngressWithoutClass bool
-	WatchNamespace           string
+	// WatchNamespaces are the namespaces to serve; empty means all namespaces.
+	WatchNamespaces []string
 }
