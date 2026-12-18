@@ -797,6 +797,12 @@ func (c *converter) acquireCertificateRefs(gatewaySource *source, listener *gate
 		if certRef.Namespace != nil && *certRef.Namespace != "" {
 			namespace = string(*certRef.Namespace)
 		}
+		// refused even with a ReferenceGrant
+		if namespace != gatewaySource.Namespace && namespace == c.options.PrivateNamespace {
+			eventRefs.certRefErrors = append(eventRefs.certRefErrors, fmt.Errorf(
+				"trying to read secret '%s/%s' from the controller namespace, which is not listed in --watch-namespaces", namespace, certRef.Name))
+			continue
+		}
 		if !c.referenceIsPermitted(gatewayGroup, gatewayKind, gatewayv1.Namespace(gatewaySource.Namespace), "", "Secret", gatewayv1.Namespace(namespace), certRef.Name) {
 			certName := string(certRef.Name)
 			if certRef.Namespace != nil {

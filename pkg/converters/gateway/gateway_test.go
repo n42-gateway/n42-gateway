@@ -667,6 +667,44 @@ WARN skipping certificate reference on Gateway 'default/web' listener 'l1': list
 			expBackends: defaultBackend,
 		},
 		{
+			id: "tls-listener-cross-namespace-1",
+			config: func(c *testConfig) {
+				c.createSecret1("ingress/crt")
+				c.createSecretGrant("ingress/gateways", "default")
+				g := c.createGateway2("default/web", "l1:443", "crt")
+				g.Spec.Listeners[0].TLS.CertificateRefs[0].Namespace = ptr.To(gatewayv1.Namespace("ingress"))
+				c.createHTTPRoute1("default/web", "web:l1", "echoserver:8080")
+				c.createService1("default/echoserver", "8080", "172.17.0.11")
+			},
+			expDefaultHost: `
+hostname: <default>
+defaultback: _error404
+paths:
+- path: /
+  match: prefix
+  backend: default_web__rule0
+tls:
+  tlsfilename: /tls/ingress/crt.pem
+`,
+			expBackends: defaultBackend,
+		},
+		{
+			id: "tls-listener-private-namespace-1",
+			config: func(c *testConfig) {
+				c.privateNamespace = "ingress"
+				c.createSecret1("ingress/crt")
+				c.createSecretGrant("ingress/gateways", "default")
+				g := c.createGateway2("default/web", "l1:443", "crt")
+				g.Spec.Listeners[0].TLS.CertificateRefs[0].Namespace = ptr.To(gatewayv1.Namespace("ingress"))
+				c.createHTTPRoute1("default/web", "web:l1", "echoserver:8080")
+				c.createService1("default/echoserver", "8080", "172.17.0.11")
+			},
+			expLogging: `
+WARN skipping certificate reference on Gateway 'default/web' listener 'l1': trying to read secret 'ingress/crt' from the controller namespace, which is not listed in --watch-namespaces
+`,
+			expBackends: defaultBackend,
+		},
+		{
 			id: "tls-listener-reassign-crt-1",
 			config: func(c *testConfig) {
 				c.createSecret1("default/crt1")
@@ -1254,6 +1292,8 @@ type testConfig struct {
 	logger  *types_helper.LoggerMock
 	tracker convtypes.Tracker
 	hconfig haproxy.Config
+	// privateNamespace is the converter option of the same name
+	privateNamespace string
 }
 
 func setup(t *testing.T) *testConfig {
@@ -1275,10 +1315,11 @@ func setup(t *testing.T) *testConfig {
 func (c *testConfig) createConverter() *converter {
 	return NewGatewayConverter(
 		&convtypes.ConverterOptions{
-			Cache:      c.cache,
-			Logger:     c.logger,
-			Tracker:    c.tracker,
-			HasGateway: true,
+			Cache:            c.cache,
+			Logger:           c.logger,
+			Tracker:          c.tracker,
+			HasGateway:       true,
+			PrivateNamespace: c.privateNamespace,
 		},
 		c.hconfig,
 		c.cache.LegacySwapObjects(),
@@ -1424,6 +1465,28 @@ func (c *testConfig) createGateway2(name, listeners, secretName string) *gateway
 		listener.TLS = tls
 	}
 	return gw
+}
+
+// createSecretGrant allows Gateways of fromNamespace to read Secrets of the grant namespace.
+func (c *testConfig) createSecretGrant(name, fromNamespace string) *gatewayv1.ReferenceGrant {
+	n := strings.Split(name, "/")
+	grant := CreateObject(`
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata:
+  name: ` + n[1] + `
+  namespace: ` + n[0] + `
+spec:
+  from:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    namespace: ` + fromNamespace + `
+  to:
+  - group: ""
+    kind: Secret
+`).(*gatewayv1.ReferenceGrant)
+	c.cache.GrantList = append(c.cache.GrantList, grant)
+	return grant
 }
 
 func splitRouteInfo(name, parent, services string) (n []string, svcs [][]string, pns, pn, ps string) {

@@ -1,5 +1,5 @@
 /*
-Copyright 2026 The HAProxy Ingress Controller Authors.
+Copyright 2026 The N42 Gateway Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -160,6 +160,62 @@ func TestParseReloadConfigMap(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, test.expName, name)
 			assert.Equal(t, test.expDir, dir)
+		})
+	}
+}
+
+func TestParseWatchNamespaces(t *testing.T) {
+	testCases := map[string]struct {
+		watchNamespaces string
+		watchNamespace  string
+		expected        []string
+	}{
+		"all namespaces": {},
+		"one namespace": {
+			watchNamespaces: "team-a",
+			expected:        []string{"team-a"},
+		},
+		"list": {
+			watchNamespaces: "team-a,team-b,team-c",
+			expected:        []string{"team-a", "team-b", "team-c"},
+		},
+		"deprecated flag": {
+			watchNamespace: "team-a",
+			expected:       []string{"team-a"},
+		},
+		"both flags, same namespace": {
+			watchNamespaces: "team-a",
+			watchNamespace:  "team-a",
+			expected:        []string{"team-a"},
+		},
+		"both flags, different namespaces": {
+			watchNamespaces: "team-a",
+			watchNamespace:  "team-b",
+			expected:        []string{"team-a", "team-b"},
+		},
+		"both flags, namespace already in the list": {
+			watchNamespaces: "team-a,team-b",
+			watchNamespace:  "team-b",
+			expected:        []string{"team-a", "team-b"},
+		},
+		"spaces around items": {
+			watchNamespaces: " team-a , team-b,team-c ",
+			watchNamespace:  " team-d ",
+			expected:        []string{"team-a", "team-b", "team-c", "team-d"},
+		},
+		"spaces only and empty items": {
+			watchNamespaces: "team-a, ,,team-b",
+			watchNamespace:  " ",
+			expected:        []string{"team-a", "team-b"},
+		},
+		"duplicate after trimming": {
+			watchNamespaces: "team-a, team-a",
+			expected:        []string{"team-a"},
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, test.expected, parseWatchNamespaces(test.watchNamespaces, test.watchNamespace))
 		})
 	}
 }

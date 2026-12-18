@@ -52,6 +52,7 @@ type CacheMock struct {
 	TLSRouteList    []*gatewayv1.TLSRoute
 	TCPRouteList    []*gatewayv1alpha2.TCPRoute
 	GatewayList     []*gatewayv1.Gateway
+	GrantList       []*gatewayv1.ReferenceGrant
 	GatewayClassMap map[gatewayv1.ObjectName]*gatewayv1.GatewayClass
 	//
 	NsList        map[string]*api.Namespace
@@ -139,7 +140,7 @@ func (c *CacheMock) GetTLSRouteList() ([]*gatewayv1.TLSRoute, error) {
 }
 
 func (c *CacheMock) GetReferenceGrantList() ([]*gatewayv1.ReferenceGrant, error) {
-	return nil, nil
+	return c.GrantList, nil
 }
 
 func (c *CacheMock) GetGatewayClassMap() (map[gatewayv1.ObjectName]*gatewayv1.GatewayClass, error) {
