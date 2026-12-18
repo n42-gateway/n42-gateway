@@ -29,6 +29,7 @@ granted to the ClusterRole:
 * `configmaps`, `endpoints`, `nodes`, `pods`, `secrets`: list, watch
 * `nodes`: get
 * `services`, `ingresses`: get, list, watch
+* `endpointslices`: get, list, watch
 * `events`: create, patch
 * `ingresses/status`: update
 
