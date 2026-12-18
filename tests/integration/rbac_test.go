@@ -18,6 +18,7 @@ package integration_test
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -25,9 +26,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/client-go/util/retry"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/n42-gateway/n42-gateway/pkg/controller/config"
+	ingtypes "github.com/n42-gateway/n42-gateway/pkg/converters/ingress/types"
 	"github.com/n42-gateway/n42-gateway/tests/framework"
 	"github.com/n42-gateway/n42-gateway/tests/framework/options"
 )
@@ -298,4 +304,158 @@ func withoutResource(rules []rbacv1.PolicyRule, resource string) []rbacv1.Policy
 		out = append(out, rule)
 	}
 	return out
+}
+
+// TestIntegrationRBACServing checks which Ingresses a restricted controller serves.
+func TestIntegrationRBACServing(t *testing.T) {
+	ctx := context.Background()
+	rules := framework.IngressReadRules()
+	inNamespace := func(ns string) options.Object {
+		return options.CustomObject(func(o client.Object) { o.SetNamespace(ns) })
+	}
+	watch := func(list string) options.Framework {
+		return options.OptOverride(func(o *config.Options) { o.WatchNamespaces = list })
+	}
+	type servingFramework interface {
+		CreateHTTPServer(ctx context.Context, t *testing.T, serverName string, o ...options.Server) int32
+		CreateService(ctx context.Context, t *testing.T, serverPort int32, o ...options.Object) *corev1.Service
+		CreateIngress(ctx context.Context, t *testing.T, svc *corev1.Service, o ...options.Object) (*networkingv1.Ingress, string)
+	}
+	serve := func(t *testing.T, f servingFramework, ns string, o ...options.Object) (*networkingv1.Ingress, string) {
+		port := f.CreateHTTPServer(ctx, t, "rbac-"+ns)
+		svc := f.CreateService(ctx, t, port, inNamespace(ns))
+		return f.CreateIngress(ctx, t, svc, append([]options.Object{inNamespace(ns)}, o...)...)
+	}
+
+	t.Run("default cluster role", func(t *testing.T) {
+		user := "serve-cluster"
+		f := framework.NewFramework(ctx, t, options.ControllerUser(user))
+		f.GrantClusterRole(ctx, t, user, rules)
+		f.CreateNamespace(ctx, t, "team-a")
+		f.CreateNamespace(ctx, t, "team-c")
+		f.StartController(ctx, t)
+
+		_, hostA := serve(t, f, "team-a")
+		_, hostC := serve(t, f, "team-c")
+		f.Request(ctx, t, http.MethodGet, hostA, "/", options.ExpectResponseCode(http.StatusOK))
+		f.Request(ctx, t, http.MethodGet, hostC, "/", options.ExpectResponseCode(http.StatusOK))
+	})
+
+	t.Run("list serves only listed", func(t *testing.T) {
+		user := "serve-cluster-list"
+		f := framework.NewFramework(ctx, t, options.ControllerUser(user), watch("team-a,team-b"))
+		f.GrantClusterRole(ctx, t, user, rules)
+		f.CreateNamespace(ctx, t, "team-a")
+		f.CreateNamespace(ctx, t, "team-b")
+		f.CreateNamespace(ctx, t, "team-c")
+		f.StartController(ctx, t)
+
+		_, hostA := serve(t, f, "team-a")
+		_, hostC := serve(t, f, "team-c")
+		f.Request(ctx, t, http.MethodGet, hostA, "/", options.ExpectResponseCode(http.StatusOK))
+		f.Request(ctx, t, http.MethodGet, hostC, "/", options.ExpectResponseCode(http.StatusNotFound))
+	})
+
+	t.Run("denied namespace does not block others", func(t *testing.T) {
+		user := "serve-roles"
+		f := framework.NewFramework(ctx, t, options.ControllerUser(user), watch("team-a,team-b,team-c"))
+		f.GrantClusterRole(ctx, t, user, framework.ClusterScopedRules())
+		for _, ns := range []string{"team-a", "team-b", "default"} {
+			f.GrantNamespace(ctx, t, user, ns, rules)
+		}
+		f.CreateNamespace(ctx, t, "team-c")
+		f.StartController(ctx, t)
+
+		ingA, hostA := serve(t, f, "team-a")
+		_, hostC := serve(t, f, "team-c")
+		f.Request(ctx, t, http.MethodGet, hostA, "/", options.ExpectResponseCode(http.StatusOK))
+		f.Request(ctx, t, http.MethodGet, hostC, "/", options.ExpectResponseCode(http.StatusNotFound))
+
+		// changes made after startup are applied
+		cli := f.Client()
+		require.NoError(t, retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			ing := networkingv1.Ingress{}
+			if err := cli.Get(ctx, client.ObjectKeyFromObject(ingA), &ing); err != nil {
+				return err
+			}
+			ing.Spec.Rules[0].HTTP.Paths[0].Path = "/app"
+			return cli.Update(ctx, &ing)
+		}))
+		f.Request(ctx, t, http.MethodGet, hostA, "/", options.ExpectResponseCode(http.StatusNotFound))
+		f.Request(ctx, t, http.MethodGet, hostA, "/app", options.ExpectResponseCode(http.StatusOK))
+	})
+
+	t.Run("cross-namespace in list mode", func(t *testing.T) {
+		user := "serve-cross"
+		f := framework.NewFramework(ctx, t, options.ControllerUser(user), options.OptOverride(func(o *config.Options) {
+			o.WatchNamespaces = "team-a,team-b"
+			o.AllowCrossNamespace = true
+		}))
+		f.GrantClusterRole(ctx, t, user, rules)
+		users := map[string][]byte{"auth": []byte("usr1::clear1\n")}
+		for _, ns := range []string{"team-a", "team-b", "team-c"} {
+			f.CreateNamespace(ctx, t, ns)
+			f.CreateSecret(ctx, t, users, options.CustomObject(func(o client.Object) {
+				o.SetNamespace(ns)
+				o.SetName("users")
+			}))
+		}
+		f.StartController(ctx, t)
+
+		// a userlist from a listed namespace is used
+		_, hostB := serve(t, f, "team-a", options.AddConfigKeyAnnotation(ingtypes.BackAuthSecret, "team-b/users"))
+		f.Request(ctx, t, http.MethodGet, hostB, "/", options.ExpectResponseCode(http.StatusUnauthorized))
+
+		// a userlist from a namespace that is not listed denies the path. The /public
+		// Ingress avoids a single-path deny, which renders an empty "if" condition.
+		port := f.CreateHTTPServer(ctx, t, "rbac-cross")
+		svc := f.CreateService(ctx, t, port, inNamespace("team-a"))
+		_, hostC := f.CreateIngress(ctx, t, svc, inNamespace("team-a"),
+			options.AddConfigKeyAnnotation(ingtypes.BackAuthSecret, "team-c/users"))
+		f.CreateIngress(ctx, t, svc, options.CustomHostName(hostC), options.CustomObject(func(o client.Object) {
+			o.SetNamespace("team-a")
+			o.(*networkingv1.Ingress).Spec.Rules[0].HTTP.Paths[0].Path = "/public"
+		}))
+		f.Request(ctx, t, http.MethodGet, hostC, "/public", options.ExpectResponseCode(http.StatusOK))
+		f.Request(ctx, t, http.MethodGet, hostC, "/", options.ExpectResponseCode(http.StatusForbidden))
+	})
+
+	t.Run("controller namespace is private in list mode", func(t *testing.T) {
+		// Secrets of the controller namespace are cached for the controller's
+		// own use, but an Ingress can't read them unless the namespace is listed
+		user := "serve-private"
+		f := framework.NewFramework(ctx, t, options.ControllerUser(user), options.OptOverride(func(o *config.Options) {
+			o.WatchNamespaces = "team-a,team-b"
+			o.AllowCrossNamespace = true
+		}))
+		f.GrantClusterRole(ctx, t, user, framework.ClusterScopedRules())
+		for _, ns := range []string{"team-a", "team-b", "default"} {
+			f.GrantNamespace(ctx, t, user, ns, rules)
+		}
+		users := map[string][]byte{"auth": []byte("usr1::clear1\n")}
+		for _, ns := range []string{"team-b", "default"} {
+			f.CreateSecret(ctx, t, users, options.CustomObject(func(o client.Object) {
+				o.SetNamespace(ns)
+				o.SetName("users")
+			}))
+		}
+		f.StartController(ctx, t)
+
+		// a userlist from another listed namespace is used
+		_, hostB := serve(t, f, "team-a", options.AddConfigKeyAnnotation(ingtypes.BackAuthSecret, "team-b/users"))
+		f.Request(ctx, t, http.MethodGet, hostB, "/", options.ExpectResponseCode(http.StatusUnauthorized))
+
+		// a userlist from the controller namespace denies the path, with a /public
+		// Ingress for the same reason as in the cross-namespace test
+		port := f.CreateHTTPServer(ctx, t, "rbac-private")
+		svc := f.CreateService(ctx, t, port, inNamespace("team-a"))
+		_, host := f.CreateIngress(ctx, t, svc, inNamespace("team-a"),
+			options.AddConfigKeyAnnotation(ingtypes.BackAuthSecret, "default/users"))
+		f.CreateIngress(ctx, t, svc, options.CustomHostName(host), options.CustomObject(func(o client.Object) {
+			o.SetNamespace("team-a")
+			o.(*networkingv1.Ingress).Spec.Rules[0].HTTP.Paths[0].Path = "/public"
+		}))
+		f.Request(ctx, t, http.MethodGet, host, "/public", options.ExpectResponseCode(http.StatusOK))
+		f.Request(ctx, t, http.MethodGet, host, "/", options.ExpectResponseCode(http.StatusForbidden))
+	})
 }

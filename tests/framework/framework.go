@@ -675,9 +675,10 @@ metadata:
 	err := f.cli.Create(ctx, secret)
 	require.NoError(t, err)
 
+	namespace := secret.Namespace
 	t.Cleanup(func() {
 		secret := corev1.Secret{}
-		secret.Namespace = "default"
+		secret.Namespace = namespace
 		secret.Name = name
 		err := f.cli.Delete(ctx, &secret)
 		assert.NoError(t, client.IgnoreNotFound(err))
@@ -689,7 +690,7 @@ func (f *framework) CreateSecretTLS(ctx context.Context, t *testing.T, crt, key 
 	return f.CreateSecret(ctx, t, map[string][]byte{
 		corev1.TLSCertKey:       crt,
 		corev1.TLSPrivateKeyKey: key,
-	})
+	}, o...)
 }
 
 func (f *framework) CreateService(ctx context.Context, t *testing.T, serverPort int32, o ...options.Object) *corev1.Service {
@@ -727,9 +728,10 @@ spec:
 	err := f.cli.Create(ctx, svc)
 	require.NoError(t, err)
 
+	namespace := svc.Namespace
 	t.Cleanup(func() {
 		svc := corev1.Service{}
-		svc.Namespace = "default"
+		svc.Namespace = namespace
 		svc.Name = name
 		err := f.cli.Delete(ctx, &svc)
 		assert.NoError(t, client.IgnoreNotFound(err))
@@ -757,6 +759,7 @@ ports: []
 
 	eps := f.CreateObject(t, data).(*discoveryv1.EndpointSlice)
 	eps.GenerateName = svc.Name + "-"
+	eps.Namespace = svc.Namespace
 	if portsAsReplicas {
 		eps.Annotations["internal.n42-gateway.github.io/ports-as-replicas"] = "1"
 	} else {
@@ -775,10 +778,11 @@ ports: []
 	err := f.cli.Create(ctx, eps)
 	require.NoError(t, err)
 	epname := eps.Name
+	epNamespace := eps.Namespace
 
 	t.Cleanup(func() {
 		ep := discoveryv1.EndpointSlice{}
-		ep.Namespace = "default"
+		ep.Namespace = epNamespace
 		ep.Name = epname
 		err := f.cli.Delete(ctx, &ep)
 		assert.NoError(t, client.IgnoreNotFound(err))
@@ -838,9 +842,10 @@ spec:
 	err := f.cli.Create(ctx, ing)
 	require.NoError(t, err)
 
+	namespace := ing.Namespace
 	t.Cleanup(func() {
 		ing := networking.Ingress{}
-		ing.Namespace = "default"
+		ing.Namespace = namespace
 		ing.Name = name
 		err := f.cli.Delete(ctx, &ing)
 		assert.NoError(t, client.IgnoreNotFound(err))
@@ -954,11 +959,12 @@ spec:
 	err := f.cli.Create(ctx, gw)
 	require.NoError(t, err)
 
+	namespace := gw.GetNamespace()
 	t.Cleanup(func() {
 		gw := unstructured.Unstructured{}
 		gw.SetAPIVersion(api)
 		gw.SetKind("Gateway")
-		gw.SetNamespace("default")
+		gw.SetNamespace(namespace)
 		gw.SetName(name)
 		err := f.cli.Delete(ctx, &gw)
 		assert.NoError(t, client.IgnoreNotFound(err))
@@ -1017,11 +1023,12 @@ spec:
 	err := f.cli.Create(ctx, route)
 	require.NoError(t, err)
 
+	namespace := route.GetNamespace()
 	t.Cleanup(func() {
 		route := unstructured.Unstructured{}
 		route.SetAPIVersion(api)
 		route.SetKind("HTTPRoute")
-		route.SetNamespace("default")
+		route.SetNamespace(namespace)
 		route.SetName(name)
 		err := f.cli.Delete(ctx, &route)
 		assert.NoError(t, client.IgnoreNotFound(err))
@@ -1085,11 +1092,12 @@ spec:
 	err := f.cli.Create(ctx, route)
 	require.NoError(t, err)
 
+	namespace := route.GetNamespace()
 	t.Cleanup(func() {
 		route := unstructured.Unstructured{}
 		route.SetAPIVersion(api)
 		route.SetKind("TLSRoute")
-		route.SetNamespace("default")
+		route.SetNamespace(namespace)
 		route.SetName(name)
 		err := f.cli.Delete(ctx, &route)
 		assert.NoError(t, client.IgnoreNotFound(err))
@@ -1137,11 +1145,12 @@ spec:
 	err := f.cli.Create(ctx, route)
 	require.NoError(t, err)
 
+	namespace := route.GetNamespace()
 	t.Cleanup(func() {
 		route := unstructured.Unstructured{}
 		route.SetAPIVersion(api)
 		route.SetKind("TCPRoute")
-		route.SetNamespace("default")
+		route.SetNamespace(namespace)
 		route.SetName(name)
 		err := f.cli.Delete(ctx, &route)
 		assert.NoError(t, client.IgnoreNotFound(err))
