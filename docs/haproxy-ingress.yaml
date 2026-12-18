@@ -19,7 +19,6 @@ rules:
       - ""
     resources:
       - configmaps
-      - endpoints
       - nodes
       - pods
       - secrets
@@ -109,14 +108,6 @@ rules:
       - configmaps
     verbs:
       - create
-  - apiGroups:
-      - ""
-    resources:
-      - endpoints
-    verbs:
-      - get
-      - create
-      - update
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

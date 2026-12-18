@@ -26,7 +26,7 @@ These permissions are granted in order for the ingress-controller to be
 able to function as an ingress across the cluster. These permissions are
 granted to the ClusterRole:
 
-* `configmaps`, `endpoints`, `nodes`, `pods`, `secrets`: list, watch
+* `configmaps`, `nodes`, `pods`, `secrets`: list, watch
 * `nodes`: get
 * `services`, `ingresses`: get, list, watch
 * `endpointslices`: get, list, watch
@@ -39,7 +39,6 @@ These permissions are granted specific to the `ingress-controller` namespace.
 The Role permissions are:
 
 * `configmaps`, `pods`, `secrets`: get
-* `endpoints`: create, get, update
 
 Furthermore to support leader-election, the ingress controller needs to
 have access to both the `configmap` and `leases` resources in the
