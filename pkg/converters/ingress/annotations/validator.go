@@ -35,7 +35,8 @@ type validate struct {
 var (
 	corsOriginRegex  = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://[A-Za-z0-9\-\.]*(:[0-9]+)?|\*)$`)
 	corsMethodsRegex = regexp.MustCompile(`^(([A-Za-z]+,?\s?)+|\*)$`)
-	corsHeadersRegex = regexp.MustCompile(`^([A-Za-z0-9\-\_]+,?\s?)|\*+$`)
+	corsHeaderName   = "[A-Za-z0-9!#&'*+.^_`|~-]+"
+	corsHeadersRegex = regexp.MustCompile("^[ \t,]*" + corsHeaderName + "([ \t]*,[ \t,]*" + corsHeaderName + ")*[ \t,]*$")
 )
 
 var validators = map[string]func(v validate) (string, bool){
