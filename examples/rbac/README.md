@@ -30,7 +30,6 @@ granted to the ClusterRole:
 * `nodes`: get
 * `services`, `ingresses`: get, list, watch
 * `endpointslices`: get, list, watch
-* `events`: create, patch
 * `ingresses/status`: update
 
 ### Namespace Permissions
@@ -39,6 +38,7 @@ These permissions are granted specific to the `ingress-controller` namespace.
 The Role permissions are:
 
 * `configmaps`, `pods`, `secrets`: get
+* `events`, `events.k8s.io/events`: create, patch
 
 Furthermore to support leader-election, the ingress controller needs to
 have access to both the `configmap` and `leases` resources in the
