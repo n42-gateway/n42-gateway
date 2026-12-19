@@ -35,6 +35,7 @@ import (
 	gwapischeme "sigs.k8s.io/gateway-api/pkg/client/clientset/versioned/scheme"
 
 	conv_helper "github.com/n42-gateway/n42-gateway/pkg/converters/helper_test"
+	"github.com/n42-gateway/n42-gateway/pkg/converters/ingress"
 	"github.com/n42-gateway/n42-gateway/pkg/converters/tracker"
 	convtypes "github.com/n42-gateway/n42-gateway/pkg/converters/types"
 	"github.com/n42-gateway/n42-gateway/pkg/haproxy"
@@ -544,6 +545,55 @@ paths:
 `,
 		},
 	})
+}
+
+func TestSyncHTTPRouteFilterCORSListeners(t *testing.T) {
+	testCases := map[string]struct {
+		listeners string
+		expPaths  int
+	}{
+		"one listener": {
+			listeners: "l1:80",
+			expPaths:  1,
+		},
+		"two listeners": {
+			listeners: "l1:80,l2:8080",
+			expPaths:  2,
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			_ = c.createGatewayClass("haproxy")
+			c.createGateway1("default/web", test.listeners)
+			r := c.createHTTPRoute1("default/web", "web", "echoserver:8080")
+			r.Spec.Rules[0].Filters = []gatewayv1.HTTPRouteFilter{{
+				Type: gatewayv1.HTTPRouteFilterCORS,
+				CORS: &gatewayv1.HTTPCORSFilter{
+					AllowOrigins: []gatewayv1.CORSOrigin{"https://app.local"},
+				},
+			}}
+			svc, _ := c.createService1("default/echoserver", "8080", "172.17.0.11")
+			svc.Annotations = map[string]string{
+				"n42-gateway.github.io/cors-enable":       "true",
+				"n42-gateway.github.io/cors-allow-origin": "https://svc.local",
+			}
+
+			conv := c.createConverterWithAnnotations()
+			_ = conv.Sync(true)
+
+			backend := c.hconfig.Backends().FindBackend("default", "web", "_rule0")
+			if !assert.NotNil(t, backend) {
+				return
+			}
+			if assert.Len(t, backend.Paths, test.expPaths) {
+				for _, path := range backend.Paths {
+					assert.True(t, path.Cors.Enabled, "CORS on %s", path.Link.Hash())
+					assert.Equal(t, []string{"https://app.local"}, path.Cors.AllowOrigin, "CORS origin on %s", path.Link.Hash())
+				}
+			}
+		})
+	}
 }
 
 func TestSyncTCPRouteCore(t *testing.T) {
@@ -1284,6 +1334,21 @@ func (c *testConfig) createConverter() *converter {
 		c.cache.LegacySwapObjects(),
 		nil,
 	).(*converter)
+}
+
+// createConverterWithAnnotations creates a gateway converter that reads
+// Service annotations with the ingress converter, as the controller does.
+func (c *testConfig) createConverterWithAnnotations() *converter {
+	options := &convtypes.ConverterOptions{
+		Cache:            c.cache,
+		Logger:           c.logger,
+		Tracker:          c.tracker,
+		HasGateway:       true,
+		AnnotationPrefix: []string{"n42-gateway.github.io"},
+	}
+	changed := c.cache.LegacySwapObjects()
+	annotationReader := ingress.NewIngressConverter(options, c.hconfig, changed)
+	return NewGatewayConverter(options, c.hconfig, changed, annotationReader).(*converter)
 }
 
 func (c *testConfig) createNamespace(name, labels string) *api.Namespace {
