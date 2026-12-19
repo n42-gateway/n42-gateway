@@ -141,6 +141,35 @@ func TestValidators(t *testing.T) {
 			value:      "1.5",
 			expLogging: "WARN ignoring invalid int expression on ingress 'default/ing' key 'hsts-max-age': 1.5",
 		},
+
+		ingtypes.BackCorsAllowHeaders + " list": {
+			key:      ingtypes.BackCorsAllowHeaders,
+			value:    "DNT,X-CustomHeader,Keep-Alive,User-Agent",
+			expValue: "DNT,X-CustomHeader,Keep-Alive,User-Agent",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowHeaders + " list with spaces": {
+			key:      ingtypes.BackCorsAllowHeaders,
+			value:    "X-Foo, X-Bar",
+			expValue: "X-Foo, X-Bar",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowHeaders + " wildcard": {
+			key:      ingtypes.BackCorsAllowHeaders,
+			value:    "*",
+			expValue: "*",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowHeaders + " invalid first char": {
+			key:        ingtypes.BackCorsAllowHeaders,
+			value:      "@foo",
+			expLogging: "WARN ignoring invalid cors headers on ingress 'default/ing': @foo",
+		},
+		ingtypes.BackCorsAllowHeaders + " empty": {
+			key:        ingtypes.BackCorsAllowHeaders,
+			value:      "",
+			expLogging: "WARN ignoring invalid cors headers on ingress 'default/ing': ",
+		},
 	}
 	source := &Source{
 		Namespace: "default",
