@@ -132,6 +132,22 @@ func TestValidators(t *testing.T) {
 			expValue: "7",
 			expOK:    true,
 		},
+		ingtypes.BackHSTSMaxAge + " zero removes the HSTS policy": {
+			key:      ingtypes.BackHSTSMaxAge,
+			value:    "0",
+			expValue: "0",
+			expOK:    true,
+		},
+		ingtypes.BackHSTSMaxAge + " negative": {
+			key:        ingtypes.BackHSTSMaxAge,
+			value:      "-1",
+			expLogging: "WARN ignoring invalid int expression on ingress 'default/ing' key 'hsts-max-age': -1",
+		},
+		ingtypes.BackHSTSMaxAge + " out of range": {
+			key:        ingtypes.BackHSTSMaxAge,
+			value:      "99999999999999999999",
+			expLogging: "WARN ignoring invalid int expression on ingress 'default/ing' key 'hsts-max-age': 99999999999999999999",
+		},
 		ingtypes.BackHSTSMaxAge + " not a number": {
 			key:        ingtypes.BackHSTSMaxAge,
 			value:      "abc",
