@@ -177,6 +177,54 @@ func TestValidators(t *testing.T) {
 			expValue: "*",
 			expOK:    true,
 		},
+		ingtypes.BackCorsAllowHeaders + " space before comma": {
+			key:      ingtypes.BackCorsAllowHeaders,
+			value:    "Content-Type , Authorization",
+			expValue: "Content-Type , Authorization",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowHeaders + " two spaces after comma": {
+			key:      ingtypes.BackCorsAllowHeaders,
+			value:    "Content-Type,  Authorization",
+			expValue: "Content-Type,  Authorization",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowHeaders + " tab after comma": {
+			key:      ingtypes.BackCorsAllowHeaders,
+			value:    "Content-Type,\tAuthorization",
+			expValue: "Content-Type,\tAuthorization",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowHeaders + " leading space": {
+			key:      ingtypes.BackCorsAllowHeaders,
+			value:    " Content-Type",
+			expValue: " Content-Type",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowHeaders + " empty item": {
+			key:      ingtypes.BackCorsAllowHeaders,
+			value:    "Content-Type,,Authorization",
+			expValue: "Content-Type,,Authorization",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowHeaders + " trailing comma": {
+			key:      ingtypes.BackCorsAllowHeaders,
+			value:    "Content-Type,Authorization,",
+			expValue: "Content-Type,Authorization,",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowHeaders + " all token chars": {
+			key:      ingtypes.BackCorsAllowHeaders,
+			value:    "a!b#c$d%e&f'g*h+i.j^k_l`m|n~o-p",
+			expValue: "a!b#c$d%e&f'g*h+i.j^k_l`m|n~o-p",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowHeaders + " wildcard in a list": {
+			key:      ingtypes.BackCorsAllowHeaders,
+			value:    "Authorization, *",
+			expValue: "Authorization, *",
+			expOK:    true,
+		},
 		ingtypes.BackCorsAllowHeaders + " invalid first char": {
 			key:        ingtypes.BackCorsAllowHeaders,
 			value:      "@foo",
@@ -186,6 +234,32 @@ func TestValidators(t *testing.T) {
 			key:        ingtypes.BackCorsAllowHeaders,
 			value:      "",
 			expLogging: "WARN ignoring invalid cors headers on ingress 'default/ing': ",
+		},
+		ingtypes.BackCorsAllowHeaders + " invalid char after a valid header": {
+			key:        ingtypes.BackCorsAllowHeaders,
+			value:      "X-Foo@",
+			expLogging: "WARN ignoring invalid cors headers on ingress 'default/ing': X-Foo@",
+		},
+		ingtypes.BackCorsAllowHeaders + " space separated": {
+			key:        ingtypes.BackCorsAllowHeaders,
+			value:      "Content-Type Authorization",
+			expLogging: "WARN ignoring invalid cors headers on ingress 'default/ing': Content-Type Authorization",
+		},
+		ingtypes.BackCorsAllowHeaders + " double quote": {
+			key:        ingtypes.BackCorsAllowHeaders,
+			value:      `X-Foo" if TRUE #`,
+			expLogging: `WARN ignoring invalid cors headers on ingress 'default/ing': X-Foo" if TRUE #`,
+		},
+		ingtypes.BackCorsAllowHeaders + " percent and dollar": {
+			key:      ingtypes.BackCorsAllowHeaders,
+			value:    "X$Bacon,X%Value,X'Probs",
+			expValue: "X$Bacon,X%Value,X'Probs",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowHeaders + " log-format expression": {
+			key:        ingtypes.BackCorsAllowHeaders,
+			value:      "x%[env(HOSTNAME)]",
+			expLogging: "WARN ignoring invalid cors headers on ingress 'default/ing': x%[env(HOSTNAME)]",
 		},
 
 		ingtypes.BackCorsAllowMethods + " list": {
@@ -302,10 +376,32 @@ func TestValidators(t *testing.T) {
 			expValue: "*",
 			expOK:    true,
 		},
+		ingtypes.BackCorsExposeHeaders + " space before comma": {
+			key:      ingtypes.BackCorsExposeHeaders,
+			value:    "X-Request-Id , X-Trace-Id",
+			expValue: "X-Request-Id , X-Trace-Id",
+			expOK:    true,
+		},
 		ingtypes.BackCorsExposeHeaders + " invalid first char": {
 			key:        ingtypes.BackCorsExposeHeaders,
 			value:      "@foo",
 			expLogging: "WARN ignoring invalid cors expose headers on ingress 'default/ing': @foo",
+		},
+		ingtypes.BackCorsExposeHeaders + " double quote": {
+			key:        ingtypes.BackCorsExposeHeaders,
+			value:      `X-Foo" if TRUE #`,
+			expLogging: `WARN ignoring invalid cors expose headers on ingress 'default/ing': X-Foo" if TRUE #`,
+		},
+		ingtypes.BackCorsExposeHeaders + " percent and dollar": {
+			key:      ingtypes.BackCorsExposeHeaders,
+			value:    "X$Bacon,X%Value,X'Probs",
+			expValue: "X$Bacon,X%Value,X'Probs",
+			expOK:    true,
+		},
+		ingtypes.BackCorsExposeHeaders + " log-format expression": {
+			key:        ingtypes.BackCorsExposeHeaders,
+			value:      "x%[env(HOSTNAME)]",
+			expLogging: "WARN ignoring invalid cors expose headers on ingress 'default/ing': x%[env(HOSTNAME)]",
 		},
 	}
 	source := &Source{
