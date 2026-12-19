@@ -118,6 +118,29 @@ func TestValidators(t *testing.T) {
 			value:      "",
 			expLogging: "WARN ignoring invalid bool expression on ingress 'default/ing' key 'hsts': ",
 		},
+
+		ingtypes.BackHSTSMaxAge + " valid": {
+			key:      ingtypes.BackHSTSMaxAge,
+			value:    "15768000",
+			expValue: "15768000",
+			expOK:    true,
+		},
+		ingtypes.BackHSTSMaxAge + " with leading zeros is normalized": {
+			key:      ingtypes.BackHSTSMaxAge,
+			value:    "007",
+			expValue: "7",
+			expOK:    true,
+		},
+		ingtypes.BackHSTSMaxAge + " not a number": {
+			key:        ingtypes.BackHSTSMaxAge,
+			value:      "abc",
+			expLogging: "WARN ignoring invalid int expression on ingress 'default/ing' key 'hsts-max-age': abc",
+		},
+		ingtypes.BackHSTSMaxAge + " decimal": {
+			key:        ingtypes.BackHSTSMaxAge,
+			value:      "1.5",
+			expLogging: "WARN ignoring invalid int expression on ingress 'default/ing' key 'hsts-max-age': 1.5",
+		},
 	}
 	source := &Source{
 		Namespace: "default",
