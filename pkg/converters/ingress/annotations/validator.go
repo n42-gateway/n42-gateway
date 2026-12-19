@@ -83,9 +83,8 @@ var validators = map[string]func(v validate) (string, bool){
 		return "", false
 	},
 	ingtypes.BackCorsMaxAge: func(v validate) (string, bool) {
-		maxAge, err := strconv.Atoi(v.value)
-		if err == nil || maxAge > 0 {
-			return v.value, true
+		if maxAge, err := strconv.Atoi(v.value); err == nil && maxAge >= 0 {
+			return strconv.Itoa(maxAge), true
 		}
 		v.logger.Warn("ignoring invalid cors max age on %s: %s", v.source, v.value)
 		return "", false
