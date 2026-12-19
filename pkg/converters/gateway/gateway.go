@@ -360,7 +360,7 @@ func (c *converter) syncHTTPRoutes() {
 	})
 	for _, route := range routes {
 		routeSource := newSource(route)
-		c.syncRoute(routeSource, route.Spec.Hostnames, route.Spec.ParentRefs, func(gatewaySource *source, listener *gatewayv1.Listener, hostnames []gatewayv1.Hostname, refEvent *routeParentRefEvent) {
+		c.syncRoute(routeSource, route.Spec.Hostnames, route.Spec.ParentRefs, func(gatewaySource *source, listener *gatewayv1.Listener, hostnames []gatewayv1.Hostname, backends *routeBackends, refEvent *routeParentRefEvent) {
 			for index, rule := range route.Spec.Rules {
 				// TODO implement httpRoute.Spec.Rules[].BackendRefs[].Filters[]
 				backendRefs := make([]gatewayv1.BackendRef, len(rule.BackendRefs))
@@ -395,14 +395,7 @@ func (c *converter) syncHTTPRoutes() {
 				}
 				if backend != nil {
 					paths, pathLinks := c.createHTTPHosts(gatewaySource, routeSource, listener, hostnames, rule.Matches, backend)
-					if c.ann != nil {
-						c.ann.ReadAnnotations(backend, services, pathLinks)
-					}
-					if haCORS != nil {
-						for _, path := range paths {
-							path.Cors = *haCORS
-						}
-					}
+					backends.acquire(backend, services, pathLinks).addCORS(haCORS, paths)
 				}
 			}
 		})
@@ -485,7 +478,7 @@ func (c *converter) syncTLSRoutes() {
 	})
 	for _, route := range routes {
 		routeSource := newSource(route)
-		c.syncRoute(routeSource, route.Spec.Hostnames, route.Spec.ParentRefs, func(gatewaySource *source, listener *gatewayv1.Listener, hostnames []gatewayv1.Hostname, refEvent *routeParentRefEvent) {
+		c.syncRoute(routeSource, route.Spec.Hostnames, route.Spec.ParentRefs, func(gatewaySource *source, listener *gatewayv1.Listener, hostnames []gatewayv1.Hostname, _ *routeBackends, refEvent *routeParentRefEvent) {
 			for index, rule := range route.Spec.Rules {
 				backend, services := c.createBackend(routeSource, refEvent, fmt.Sprintf("_tlsrule%d", index), true, rule.BackendRefs)
 				if backend != nil {
@@ -515,7 +508,7 @@ func (c *converter) syncTCPRoutes() {
 	})
 	for _, route := range routes {
 		routeSource := newSource(route)
-		c.syncRoute(routeSource, nil, route.Spec.ParentRefs, func(gatewaySource *source, listener *gatewayv1.Listener, _ []gatewayv1.Hostname, refEvent *routeParentRefEvent) {
+		c.syncRoute(routeSource, nil, route.Spec.ParentRefs, func(gatewaySource *source, listener *gatewayv1.Listener, _ []gatewayv1.Hostname, _ *routeBackends, refEvent *routeParentRefEvent) {
 			for index, rule := range route.Spec.Rules {
 				backend, services := c.createBackend(routeSource, refEvent, fmt.Sprintf("_tcprule%d", index), true, rule.BackendRefs)
 				if backend != nil {
@@ -529,6 +522,59 @@ func (c *converter) syncTCPRoutes() {
 	}
 }
 
+// routeBackend has the data of a backend from all the listeners that a route
+// attaches to. Service annotations are read only once for each backend,
+// after all its paths are known. If they are read once for each listener,
+// the last listener resets the keys of the paths of the other listeners.
+type routeBackend struct {
+	backend   *hatypes.Backend
+	services  []*corev1.Service
+	pathLinks []*hatypes.PathLink
+	cors      *hatypes.Cors
+	corsPaths []*hatypes.Path
+}
+
+type routeBackends []*routeBackend
+
+// acquire finds or adds a backend, and adds the path links of one listener.
+// Only the first call for a backend has its services: createBackend does not
+// return them when the backend exists.
+func (r *routeBackends) acquire(backend *hatypes.Backend, services []*corev1.Service, pathLinks []*hatypes.PathLink) *routeBackend {
+	for _, b := range *r {
+		if b.backend == backend {
+			b.pathLinks = append(b.pathLinks, pathLinks...)
+			return b
+		}
+	}
+	b := &routeBackend{backend: backend, services: services, pathLinks: pathLinks}
+	*r = append(*r, b)
+	return b
+}
+
+// addCORS stores the CORS filter of the paths of one listener. applyConfig
+// applies it after the annotations, so that the filter overrides them.
+func (b *routeBackend) addCORS(cors *hatypes.Cors, paths []*hatypes.Path) {
+	if cors == nil {
+		return
+	}
+	b.cors = cors
+	b.corsPaths = append(b.corsPaths, paths...)
+}
+
+// applyConfig applies the Service annotations and then the CORS filter of the
+// route to each backend, after all the listeners of the route are synced.
+func (r *routeBackends) applyConfig(ann convtypes.AnnotationReader) {
+	for _, b := range *r {
+		if ann != nil {
+			ann.ReadAnnotations(b.backend, b.services, b.pathLinks)
+		}
+		// CORS filter overrides CORS annotations
+		for _, path := range b.corsPaths {
+			path.Cors = *b.cors
+		}
+	}
+}
+
 const (
 	gatewayGroup  = gatewayv1.Group(gatewayv1.GroupName)
 	gatewayKind   = gatewayv1.Kind("Gateway")
@@ -537,7 +583,11 @@ const (
 	tcpRouteKind  = gatewayv1.Kind("TCPRoute")
 )
 
-func (c *converter) syncRoute(routeSource *source, routeHostnames []gatewayv1.Hostname, parentRefs []gatewayv1.ParentReference, syncRouteListener func(gatewaySource *source, listener *gatewayv1.Listener, hostnames []gatewayv1.Hostname, refEvent *routeParentRefEvent)) {
+// syncRoute calls syncRouteListener for each listener that the route attaches
+// to. syncRouteListener adds its backends to backends, and syncRoute applies
+// their configuration after the last listener.
+func (c *converter) syncRoute(routeSource *source, routeHostnames []gatewayv1.Hostname, parentRefs []gatewayv1.ParentReference, syncRouteListener func(gatewaySource *source, listener *gatewayv1.Listener, hostnames []gatewayv1.Hostname, backends *routeBackends, refEvent *routeParentRefEvent)) {
+	var backends routeBackends
 	for i := range parentRefs {
 		parentRef := &parentRefs[i]
 		parentGroup := gatewayGroup
@@ -607,10 +657,11 @@ func (c *converter) syncRoute(routeSource *source, routeHostnames []gatewayv1.Ho
 			}
 			lstEvent.attachedRoutes += 1
 			// TODO implement gateway.Spec.Addresses[]
-			syncRouteListener(gatewaySource, listener, hostnames, refEvent)
+			syncRouteListener(gatewaySource, listener, hostnames, &backends, refEvent)
 		}
 		routeEvent.shrinkNoHostnames(gatewayEvent)
 	}
+	backends.applyConfig(c.ann)
 }
 
 func (c *converter) checkMatchingHostnames(listener *gatewayv1.Listener, routeHostnames []gatewayv1.Hostname) (match bool, matchingHostnames []gatewayv1.Hostname) {

@@ -547,6 +547,61 @@ paths:
 	})
 }
 
+func TestSyncHTTPRouteServiceAnnotations(t *testing.T) {
+	testCases := map[string]struct {
+		listeners  string
+		listeners2 string
+		expPaths   int
+	}{
+		"one listener": {
+			listeners: "l1:80",
+			expPaths:  1,
+		},
+		"two listeners": {
+			listeners: "l1:80,l2:8080",
+			expPaths:  2,
+		},
+		"two gateways": {
+			listeners:  "l1:80",
+			listeners2: "l1:8080",
+			expPaths:   2,
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			_ = c.createGatewayClass("haproxy")
+			c.createGateway1("default/web", test.listeners)
+			r := c.createHTTPRoute1("default/web", "web", "echoserver:8080")
+			if test.listeners2 != "" {
+				c.createGateway1("default/web2", test.listeners2)
+				r.Spec.ParentRefs = append(r.Spec.ParentRefs, gatewayv1.ParentReference{Name: "web2"})
+			}
+			svc, _ := c.createService1("default/echoserver", "8080", "172.17.0.11")
+			svc.Annotations = map[string]string{
+				"n42-gateway.github.io/config-backend":         "http-response del-header server",
+				"n42-gateway.github.io/headers":                "Host: upstream.local",
+				"n42-gateway.github.io/allowlist-source-range": "10.0.0.0/8",
+			}
+
+			conv := c.createConverterWithAnnotations()
+			_ = conv.Sync(true)
+
+			backend := c.hconfig.Backends().FindBackend("default", "web", "_rule0")
+			if !assert.NotNil(t, backend) {
+				return
+			}
+			assert.Equal(t, []string{"http-response del-header server"}, backend.CustomConfigLate, "config-backend")
+			assert.Equal(t, []hatypes.HTTPHeader{{Name: "Host", Value: "upstream.local"}}, backend.RequestHeadersSet, "headers")
+			if assert.Len(t, backend.Paths, test.expPaths) {
+				for _, path := range backend.Paths {
+					assert.Equal(t, []string{"10.0.0.0/8"}, path.AllowedIPHTTP.Rule, "allowlist-source-range on %s", path.Link.Hash())
+				}
+			}
+		})
+	}
+}
+
 func TestSyncHTTPRouteFilterCORSListeners(t *testing.T) {
 	testCases := map[string]struct {
 		listeners string
