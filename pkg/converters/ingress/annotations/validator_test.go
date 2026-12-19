@@ -17,6 +17,7 @@ limitations under the License.
 package annotations
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -280,10 +281,12 @@ func TestValidators(t *testing.T) {
 		Name:      "ing",
 		Type:      "ingress",
 	}
+	tested := map[uintptr]bool{}
 	for name, test := range testCases {
+		validator, found := validators[test.key]
+		require.True(t, found, "no validator for key %s", test.key)
+		tested[reflect.ValueOf(validator).Pointer()] = true
 		t.Run(name, func(t *testing.T) {
-			validator, found := validators[test.key]
-			require.True(t, found, "no validator for key %s", test.key)
 			logger := types_helper.NewLoggerMock(t)
 			value, ok := validator(validate{
 				logger: logger,
@@ -295,5 +298,8 @@ func TestValidators(t *testing.T) {
 			assert.Equal(t, test.expValue, value)
 			logger.CompareLogging(test.expLogging)
 		})
+	}
+	for key, validator := range validators {
+		assert.True(t, tested[reflect.ValueOf(validator).Pointer()], "no test case for the validator of key %s", key)
 	}
 }
