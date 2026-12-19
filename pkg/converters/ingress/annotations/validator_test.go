@@ -83,6 +83,41 @@ func TestValidators(t *testing.T) {
 			value:      "",
 			expLogging: "WARN ignoring invalid cors max age on ingress 'default/ing': ",
 		},
+
+		ingtypes.BackHSTS + " true": {
+			key:      ingtypes.BackHSTS,
+			value:    "true",
+			expValue: "true",
+			expOK:    true,
+		},
+		ingtypes.BackHSTS + " false": {
+			key:      ingtypes.BackHSTS,
+			value:    "false",
+			expValue: "false",
+			expOK:    true,
+		},
+		ingtypes.BackHSTS + " 1 is normalized": {
+			key:      ingtypes.BackHSTS,
+			value:    "1",
+			expValue: "true",
+			expOK:    true,
+		},
+		ingtypes.BackHSTS + " uppercase is normalized": {
+			key:      ingtypes.BackHSTS,
+			value:    "FALSE",
+			expValue: "false",
+			expOK:    true,
+		},
+		ingtypes.BackHSTS + " invalid": {
+			key:        ingtypes.BackHSTS,
+			value:      "yes",
+			expLogging: "WARN ignoring invalid bool expression on ingress 'default/ing' key 'hsts': yes",
+		},
+		ingtypes.BackHSTS + " empty": {
+			key:        ingtypes.BackHSTS,
+			value:      "",
+			expLogging: "WARN ignoring invalid bool expression on ingress 'default/ing' key 'hsts': ",
+		},
 	}
 	source := &Source{
 		Namespace: "default",
