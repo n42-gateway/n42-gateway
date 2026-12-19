@@ -193,6 +193,51 @@ func TestValidators(t *testing.T) {
 			value:      "",
 			expLogging: "WARN ignoring invalid cors methods on ingress 'default/ing': ",
 		},
+
+		ingtypes.BackCorsAllowOrigin + " single": {
+			key:      ingtypes.BackCorsAllowOrigin,
+			value:    "https://app.example",
+			expValue: "https://app.example",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowOrigin + " list with port": {
+			key:      ingtypes.BackCorsAllowOrigin,
+			value:    "https://app.example,http://localhost:8080",
+			expValue: "https://app.example,http://localhost:8080",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowOrigin + " custom scheme": {
+			key:      ingtypes.BackCorsAllowOrigin,
+			value:    "capacitor://localhost",
+			expValue: "capacitor://localhost",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowOrigin + " wildcard": {
+			key:      ingtypes.BackCorsAllowOrigin,
+			value:    "*",
+			expValue: "*",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowOrigin + " invalid scheme": {
+			key:        ingtypes.BackCorsAllowOrigin,
+			value:      "-invalid://app.example",
+			expLogging: "WARN ignoring invalid cors origin on ingress 'default/ing': -invalid://app.example",
+		},
+		ingtypes.BackCorsAllowOrigin + " missing scheme": {
+			key:        ingtypes.BackCorsAllowOrigin,
+			value:      "app.example",
+			expLogging: "WARN ignoring invalid cors origin on ingress 'default/ing': app.example",
+		},
+		ingtypes.BackCorsAllowOrigin + " with path": {
+			key:        ingtypes.BackCorsAllowOrigin,
+			value:      "https://app.example/path",
+			expLogging: "WARN ignoring invalid cors origin on ingress 'default/ing': https://app.example/path",
+		},
+		ingtypes.BackCorsAllowOrigin + " space after comma logs the invalid item": {
+			key:        ingtypes.BackCorsAllowOrigin,
+			value:      "https://app.example, https://other.example",
+			expLogging: "WARN ignoring invalid cors origin on ingress 'default/ing':  https://other.example",
+		},
 	}
 	source := &Source{
 		Namespace: "default",
