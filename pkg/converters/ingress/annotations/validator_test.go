@@ -238,6 +238,24 @@ func TestValidators(t *testing.T) {
 			value:      "https://app.example, https://other.example",
 			expLogging: "WARN ignoring invalid cors origin on ingress 'default/ing':  https://other.example",
 		},
+
+		ingtypes.BackCorsAllowOriginRegex + " single": {
+			key:      ingtypes.BackCorsAllowOriginRegex,
+			value:    `^https://.*\.example$`,
+			expValue: `^https://.*\.example$`,
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowOriginRegex + " list with repetition": {
+			key:      ingtypes.BackCorsAllowOriginRegex,
+			value:    `^https://[a-z]{1,10}\.example$ ^http://localhost:[0-9]+$`,
+			expValue: `^https://[a-z]{1,10}\.example$ ^http://localhost:[0-9]+$`,
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowOriginRegex + " invalid": {
+			key:        ingtypes.BackCorsAllowOriginRegex,
+			value:      `^https://valid\.example$ (unclosed`,
+			expLogging: "WARN ignoring invalid cors origin regex on ingress 'default/ing': (unclosed",
+		},
 	}
 	source := &Source{
 		Namespace: "default",
