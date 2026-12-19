@@ -348,19 +348,62 @@ func (c *c) GetHTTPRouteList() ([]*gatewayv1.HTTPRoute, error) {
 	return nil, nil
 }
 
-func (c *c) GetTCPRouteList() ([]*gatewayv1alpha2.TCPRoute, error) {
-	if c.config.HasTCPRouteA2 {
-		list1 := gatewayv1alpha2.TCPRouteList{}
+func (c *c) GetTCPRouteList() ([]*gatewayv1.TCPRoute, error) {
+	if c.config.HasTCPRouteV1 {
+		list1 := gatewayv1.TCPRouteList{}
 		if err := c.client.List(c.ctx, &list1); err != nil {
 			return nil, err
 		}
-		list := make([]*gatewayv1alpha2.TCPRoute, len(list1.Items))
+		list := make([]*gatewayv1.TCPRoute, len(list1.Items))
 		for i := range list1.Items {
 			list[i] = &list1.Items[i]
 		}
 		return list, nil
 	}
+	if c.config.HasTCPRouteA2 {
+		list1 := gatewayv1alpha2.TCPRouteList{}
+		if err := c.client.List(c.ctx, &list1); err != nil {
+			return nil, err
+		}
+		list := make([]*gatewayv1.TCPRoute, len(list1.Items))
+		for i := range list1.Items {
+			list[i] = tcpRoutev1alpha2Tov1(&list1.Items[i])
+		}
+		return list, nil
+	}
 	return nil, nil
+}
+
+func tcpRoutev1alpha2Tov1(route *gatewayv1alpha2.TCPRoute) *gatewayv1.TCPRoute {
+	out := &gatewayv1.TCPRoute{
+		TypeMeta:   route.TypeMeta,
+		ObjectMeta: route.ObjectMeta,
+		Spec: gatewayv1.TCPRouteSpec{
+			CommonRouteSpec: route.Spec.CommonRouteSpec,
+			Rules:           make([]gatewayv1.TCPRouteRule, len(route.Spec.Rules)),
+		},
+		Status: gatewayv1.TCPRouteStatus(route.Status),
+	}
+	for i, rule := range route.Spec.Rules {
+		out.Spec.Rules[i] = gatewayv1.TCPRouteRule(rule)
+	}
+	return out
+}
+
+func tcpRoutev1Tov1alpha2(route *gatewayv1.TCPRoute) *gatewayv1alpha2.TCPRoute {
+	out := &gatewayv1alpha2.TCPRoute{
+		TypeMeta:   route.TypeMeta,
+		ObjectMeta: route.ObjectMeta,
+		Spec: gatewayv1alpha2.TCPRouteSpec{
+			CommonRouteSpec: route.Spec.CommonRouteSpec,
+			Rules:           make([]gatewayv1alpha2.TCPRouteRule, len(route.Spec.Rules)),
+		},
+		Status: gatewayv1alpha2.TCPRouteStatus(route.Status),
+	}
+	for i, rule := range route.Spec.Rules {
+		out.Spec.Rules[i] = gatewayv1alpha2.TCPRouteRule(rule)
+	}
+	return out
 }
 
 func (c *c) GetTLSRouteList() ([]*gatewayv1.TLSRoute, error) {
@@ -749,6 +792,12 @@ func (c *c) UpdateStatus(namedObj client.Object, apply func() bool, opts ...conv
 				typedObj = &gatewayv1beta1.HTTPRoute{}
 			}
 		}
+		if c.config.HasTCPRouteA2 {
+			switch namedObj.(type) {
+			case *gatewayv1.TCPRoute:
+				typedObj = &gatewayv1alpha2.TCPRoute{}
+			}
+		}
 		if c.config.HasTLSRouteA2 {
 			switch namedObj.(type) {
 			case *gatewayv1.TLSRoute:
@@ -770,6 +819,12 @@ func (c *c) UpdateStatus(namedObj client.Object, apply func() bool, opts ...conv
 				*obj = *(*gatewayv1.HTTPRoute)(typedObj.(*gatewayv1beta1.HTTPRoute))
 			}
 		}
+		if c.config.HasTCPRouteA2 {
+			switch obj := namedObj.(type) {
+			case *gatewayv1.TCPRoute:
+				*obj = *tcpRoutev1alpha2Tov1(typedObj.(*gatewayv1alpha2.TCPRoute))
+			}
+		}
 		if c.config.HasTLSRouteA2 {
 			switch obj := namedObj.(type) {
 			case *gatewayv1.TLSRoute:
@@ -785,6 +840,12 @@ func (c *c) UpdateStatus(namedObj client.Object, apply func() bool, opts ...conv
 					*obj = *(*gatewayv1beta1.Gateway)(namedObj.(*gatewayv1.Gateway))
 				case *gatewayv1beta1.HTTPRoute:
 					*obj = *(*gatewayv1beta1.HTTPRoute)(namedObj.(*gatewayv1.HTTPRoute))
+				}
+			}
+			if c.config.HasTCPRouteA2 {
+				switch obj := typedObj.(type) {
+				case *gatewayv1alpha2.TCPRoute:
+					*obj = *tcpRoutev1Tov1alpha2(namedObj.(*gatewayv1.TCPRoute))
 				}
 			}
 			if c.config.HasTLSRouteA2 {

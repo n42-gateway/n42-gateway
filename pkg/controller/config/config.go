@@ -216,7 +216,7 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		configLog.Info("ignoring Ingress API resources - --watch-ingress is false")
 	}
 
-	var hasGateway, hasGatewayV1, hasGatewayB1, hasTCPRouteA2, hasTLSRouteV1, hasTLSRouteA2, hasGrantV1, hasGrantB1 bool
+	var hasGateway, hasGatewayV1, hasGatewayB1, hasTCPRouteV1, hasTCPRouteA2, hasTLSRouteV1, hasTLSRouteA2, hasGrantV1, hasGrantB1 bool
 	if opt.WatchGateway {
 		v1APIs, err := discovery.ServerResourcesForGroupVersion(gatewayv1.GroupVersion.String())
 		if ctrlclient.IgnoreNotFound(err) != nil {
@@ -243,6 +243,10 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		gwB1 := hasResources(v1beta1APIs, gwapis...)
 		if gwB1 {
 			configLog.Info("found custom resource definition for Gateway API v1beta1")
+		}
+		tcpV1 := hasResources(v1APIs, tcpapis...)
+		if tcpV1 {
+			configLog.Info("found custom resource definition for TCPRoute API v1")
 		}
 		tcpA2 := hasResources(v1alpha2APIs, tcpapis...)
 		if tcpA2 {
@@ -272,7 +276,8 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		hasGatewayV1 = gwV1
 		hasGatewayB1 = gwB1 && !hasGatewayV1
 		hasGateway = hasGatewayV1 || hasGatewayB1
-		hasTCPRouteA2 = tcpA2 && gw
+		hasTCPRouteV1 = tcpV1 && gw
+		hasTCPRouteA2 = tcpA2 && gw && !hasTCPRouteV1
 		hasTLSRouteV1 = tlsV1 && gw
 		hasTLSRouteA2 = tlsA2 && gw && !hasTLSRouteV1
 		hasGrantV1 = grantV1 && gw
@@ -605,6 +610,7 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		HasIPv4:                  hasIPv4,
 		HasIPv6:                  hasIPv6,
 		HasTCPRouteA2:            hasTCPRouteA2,
+		HasTCPRouteV1:            hasTCPRouteV1,
 		HasTLSRouteA2:            hasTLSRouteA2,
 		HasTLSRouteV1:            hasTLSRouteV1,
 		HealthzAddr:              healthz,
@@ -957,6 +963,7 @@ type Config struct {
 	HasIPv4                  bool
 	HasIPv6                  bool
 	HasTCPRouteA2            bool
+	HasTCPRouteV1            bool
 	HasTLSRouteA2            bool
 	HasTLSRouteV1            bool
 	HealthzAddr              string

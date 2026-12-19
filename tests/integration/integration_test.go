@@ -1910,11 +1910,12 @@ func TestIntegrationGateway(t *testing.T) {
 					listenerPort := framework.RandomPort()
 					gw := f.CreateGatewayV1(ctx, t, gc, options.Listener("tcpserver", gatewayv1.TCPProtocolType, listenerPort, nil))
 					svc := f.CreateService(ctx, t, tcpServerPort)
-					_ = f.CreateTCPRouteA2(ctx, t, gw, svc)
+					route := f.CreateTCPRouteA2(ctx, t, gw, svc)
 					res1 := f.TCPRequest(ctx, t, listenerPort, "ping")
 					assert.Equal(t, "ping", res1)
 					res2 := f.TCPRequest(ctx, t, listenerPort, "reply")
 					assert.Equal(t, "reply", res2)
+					f.RequireRouteAccepted(ctx, t, route)
 				})
 
 				t.Run("expose TLSRoute", func(t *testing.T) {
@@ -1973,11 +1974,12 @@ func TestIntegrationGateway(t *testing.T) {
 					listenerPort := framework.RandomPort()
 					gw := f.CreateGatewayV1(ctx, t, gc, options.Listener("tcpserver", gatewayv1.TCPProtocolType, listenerPort, nil))
 					svc := f.CreateService(ctx, t, tcpServerPort)
-					_ = f.CreateTCPRouteA2(ctx, t, gw, svc)
+					route := f.CreateTCPRouteA2(ctx, t, gw, svc)
 					res1 := f.TCPRequest(ctx, t, listenerPort, "ping")
 					assert.Equal(t, "ping", res1)
 					res2 := f.TCPRequest(ctx, t, listenerPort, "reply")
 					assert.Equal(t, "reply", res2)
+					f.RequireRouteAccepted(ctx, t, route)
 				})
 
 				t.Run("expose TLSRoute", func(t *testing.T) {
@@ -2100,6 +2102,65 @@ func TestIntegrationGateway(t *testing.T) {
 
 					restls := req(hostnametls)
 					assert.Equal(t, "gw-v1-https", restls.EchoResponse.ServerName)
+				})
+			})
+		}
+	})
+
+	t.Run("v170-v1", func(t *testing.T) {
+		for _, channel := range channels {
+			t.Run(channel, func(t *testing.T) {
+				f := framework.NewFramework(ctx, t,
+					options.CRDs("gateway-api-v170-v1-"+channel),
+					options.OptOverride(func(opt *config.Options) {
+						opt.WatchIngress = false
+					}),
+				)
+				f.StartController(ctx, t)
+
+				httpServerPort := f.CreateHTTPServer(ctx, t, "gw-v1-http")
+				tcpServerPort := f.CreateTCPServer(ctx, t)
+				gc := f.CreateGatewayClassV1(ctx, t)
+
+				t.Run("hello world", func(t *testing.T) {
+					t.Parallel()
+					gw := f.CreateGatewayV1(ctx, t, gc)
+					svc := f.CreateService(ctx, t, httpServerPort)
+					_, hostname := f.CreateHTTPRouteV1(ctx, t, gw, svc)
+					res := f.Request(ctx, t, http.MethodGet, hostname, "/", options.ExpectResponseCode(http.StatusOK))
+					assert.True(t, res.EchoResponse.Parsed)
+					assert.Equal(t, "http", res.EchoResponse.ReqHeaders["x-forwarded-proto"])
+				})
+
+				t.Run("expose TCPRoute", func(t *testing.T) {
+					t.Parallel()
+					listenerPort := framework.RandomPort()
+					gw := f.CreateGatewayV1(ctx, t, gc, options.Listener("tcpserver", gatewayv1.TCPProtocolType, listenerPort, nil))
+					svc := f.CreateService(ctx, t, tcpServerPort)
+					route := f.CreateTCPRouteV1(ctx, t, gw, svc)
+					res1 := f.TCPRequest(ctx, t, listenerPort, "ping")
+					assert.Equal(t, "ping", res1)
+					res2 := f.TCPRequest(ctx, t, listenerPort, "reply")
+					assert.Equal(t, "reply", res2)
+					f.RequireRouteAccepted(ctx, t, route)
+				})
+
+				// The experimental channel serves TCPRoute at both v1 and v1alpha2. The
+				// controller reads it at v1 only, including routes created at v1alpha2.
+				t.Run("expose TCPRoute created at v1alpha2", func(t *testing.T) {
+					if channel == channelStandard {
+						t.Skip("TCPRoute v1alpha2 is not served by standard channel")
+					}
+					t.Parallel()
+					listenerPort := framework.RandomPort()
+					gw := f.CreateGatewayV1(ctx, t, gc, options.Listener("tcpserver", gatewayv1.TCPProtocolType, listenerPort, nil))
+					svc := f.CreateService(ctx, t, tcpServerPort)
+					route := f.CreateTCPRouteA2(ctx, t, gw, svc)
+					res1 := f.TCPRequest(ctx, t, listenerPort, "ping")
+					assert.Equal(t, "ping", res1)
+					res2 := f.TCPRequest(ctx, t, listenerPort, "reply")
+					assert.Equal(t, "reply", res2)
+					f.RequireRouteAccepted(ctx, t, route)
 				})
 			})
 		}

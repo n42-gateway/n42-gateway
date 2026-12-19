@@ -36,7 +36,6 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
 	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 
 	convtypes "github.com/n42-gateway/n42-gateway/pkg/converters/types"
@@ -267,7 +266,7 @@ func (c *converter) Sync(full bool) error {
 		return err
 	}
 	if c.options.HasTCPRoute {
-		if err := c.syncRouteStatus(&gatewayv1alpha2.TCPRoute{}); err != nil {
+		if err := c.syncRouteStatus(&gatewayv1.TCPRoute{}); err != nil {
 			return err
 		}
 	}
@@ -1425,7 +1424,7 @@ func (c *converter) syncRouteStatus(route client.Object) error {
 				routeStatus = &r.Status.RouteStatus
 			case *gatewayv1.TLSRoute:
 				routeStatus = &r.Status.RouteStatus
-			case *gatewayv1alpha2.TCPRoute:
+			case *gatewayv1.TCPRoute:
 				routeStatus = &r.Status.RouteStatus
 			default:
 				panic(fmt.Errorf("unsupported route type: %T", route))

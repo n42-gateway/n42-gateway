@@ -98,6 +98,9 @@ func (w *watchers) getHandlers() []*hdlr {
 	if w.cfg.HasTCPRouteA2 {
 		handlers = append(handlers, w.handlersTCPRoutev1alpha2()...)
 	}
+	if w.cfg.HasTCPRouteV1 {
+		handlers = append(handlers, w.handlersTCPRoutev1()...)
+	}
 	if w.cfg.HasTLSRouteA2 {
 		handlers = append(handlers, w.handlersTLSRoutev1alpha2()...)
 	}
@@ -510,6 +513,19 @@ func (w *watchers) handlersTCPRoutev1alpha2() []*hdlr {
 	return []*hdlr{
 		{
 			typ:  &gatewayv1alpha2.TCPRoute{},
+			res:  types.ResourceTCPRoute,
+			full: true,
+			pr: []predicate.Predicate{
+				predicate.GenerationChangedPredicate{},
+			},
+		},
+	}
+}
+
+func (w *watchers) handlersTCPRoutev1() []*hdlr {
+	return []*hdlr{
+		{
+			typ:  &gatewayv1.TCPRoute{},
 			res:  types.ResourceTCPRoute,
 			full: true,
 			pr: []predicate.Predicate{

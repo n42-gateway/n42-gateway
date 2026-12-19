@@ -31,7 +31,6 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
 	gwapischeme "sigs.k8s.io/gateway-api/pkg/client/clientset/versioned/scheme"
 
 	conv_helper "github.com/n42-gateway/n42-gateway/pkg/converters/helper_test"
@@ -1497,8 +1496,8 @@ func (c *testConfig) createTLSRoute1(name, parent, services string) *gatewayv1.T
 	return r
 }
 
-func (c *testConfig) createTCPRoute1(name, parent, services string) *gatewayv1alpha2.TCPRoute {
-	r := CreateObject(c.createRoute("TCPRoute", "v1alpha2", name, parent, services)).(*gatewayv1alpha2.TCPRoute)
+func (c *testConfig) createTCPRoute1(name, parent, services string) *gatewayv1.TCPRoute {
+	r := CreateObject(c.createRoute("TCPRoute", "v1", name, parent, services)).(*gatewayv1.TCPRoute)
 	c.cache.TCPRouteList = append(c.cache.TCPRouteList, r)
 	return r
 }
