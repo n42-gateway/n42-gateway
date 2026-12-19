@@ -256,6 +256,24 @@ func TestValidators(t *testing.T) {
 			value:      `^https://valid\.example$ (unclosed`,
 			expLogging: "WARN ignoring invalid cors origin regex on ingress 'default/ing': (unclosed",
 		},
+
+		ingtypes.BackCorsExposeHeaders + " list": {
+			key:      ingtypes.BackCorsExposeHeaders,
+			value:    "X-Request-Id,X-Trace-Id",
+			expValue: "X-Request-Id,X-Trace-Id",
+			expOK:    true,
+		},
+		ingtypes.BackCorsExposeHeaders + " wildcard": {
+			key:      ingtypes.BackCorsExposeHeaders,
+			value:    "*",
+			expValue: "*",
+			expOK:    true,
+		},
+		ingtypes.BackCorsExposeHeaders + " invalid first char": {
+			key:        ingtypes.BackCorsExposeHeaders,
+			value:      "@foo",
+			expLogging: "WARN ignoring invalid cors expose headers on ingress 'default/ing': @foo",
+		},
 	}
 	source := &Source{
 		Namespace: "default",
