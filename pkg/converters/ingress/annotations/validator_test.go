@@ -170,6 +170,29 @@ func TestValidators(t *testing.T) {
 			value:      "",
 			expLogging: "WARN ignoring invalid cors headers on ingress 'default/ing': ",
 		},
+
+		ingtypes.BackCorsAllowMethods + " list": {
+			key:      ingtypes.BackCorsAllowMethods,
+			value:    "GET, PUT, POST, DELETE, PATCH, OPTIONS",
+			expValue: "GET, PUT, POST, DELETE, PATCH, OPTIONS",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowMethods + " list without spaces": {
+			key:      ingtypes.BackCorsAllowMethods,
+			value:    "GET,POST",
+			expValue: "GET,POST",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowMethods + " invalid separator": {
+			key:        ingtypes.BackCorsAllowMethods,
+			value:      "GET;POST",
+			expLogging: "WARN ignoring invalid cors methods on ingress 'default/ing': GET;POST",
+		},
+		ingtypes.BackCorsAllowMethods + " empty": {
+			key:        ingtypes.BackCorsAllowMethods,
+			value:      "",
+			expLogging: "WARN ignoring invalid cors methods on ingress 'default/ing': ",
+		},
 	}
 	source := &Source{
 		Namespace: "default",
