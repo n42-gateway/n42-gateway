@@ -508,14 +508,12 @@ func (c *converter) syncTCPRoutes() {
 	})
 	for _, route := range routes {
 		routeSource := newSource(route)
-		c.syncRoute(routeSource, nil, route.Spec.ParentRefs, func(gatewaySource *source, listener *gatewayv1.Listener, _ []gatewayv1.Hostname, _ *routeBackends, refEvent *routeParentRefEvent) {
+		c.syncRoute(routeSource, nil, route.Spec.ParentRefs, func(gatewaySource *source, listener *gatewayv1.Listener, _ []gatewayv1.Hostname, backends *routeBackends, refEvent *routeParentRefEvent) {
 			for index, rule := range route.Spec.Rules {
 				backend, services := c.createBackend(routeSource, refEvent, fmt.Sprintf("_tcprule%d", index), true, rule.BackendRefs)
 				if backend != nil {
 					pathLinks := c.createTCPService(gatewaySource, listener, nil, backend)
-					if c.ann != nil {
-						c.ann.ReadAnnotations(backend, services, pathLinks)
-					}
+					backends.acquire(backend, services, pathLinks)
 				}
 			}
 		})

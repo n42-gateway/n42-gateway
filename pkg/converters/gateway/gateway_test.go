@@ -651,6 +651,51 @@ func TestSyncHTTPRouteFilterCORSListeners(t *testing.T) {
 	}
 }
 
+func TestSyncTCPRouteServiceAnnotations(t *testing.T) {
+	testCases := map[string]struct {
+		listeners  string
+		listeners2 string
+	}{
+		"one listener": {
+			listeners: "l1:5432",
+		},
+		"two listeners": {
+			listeners: "l1:5432,l2:5433",
+		},
+		"two gateways": {
+			listeners:  "l1:5432",
+			listeners2: "l1:5433",
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			_ = c.createGatewayClass("haproxy")
+			c.createGateway1("default/pg", test.listeners)
+			r := c.createTCPRoute1("default/pg", "pg", "postgres:5432")
+			if test.listeners2 != "" {
+				c.createGateway1("default/pg2", test.listeners2)
+				r.Spec.ParentRefs = append(r.Spec.ParentRefs, gatewayv1.ParentReference{Name: "pg2"})
+			}
+			svc, _ := c.createService1("default/postgres", "5432", "172.17.0.11")
+			svc.Annotations = map[string]string{
+				"n42-gateway.github.io/config-backend":         "timeout server 1m",
+				"n42-gateway.github.io/allowlist-source-range": "10.0.0.0/8",
+			}
+
+			conv := c.createConverterWithAnnotations()
+			_ = conv.Sync(true)
+
+			backend := c.hconfig.Backends().FindBackend("default", "pg", "_tcprule0")
+			if !assert.NotNil(t, backend) {
+				return
+			}
+			assert.Equal(t, []string{"timeout server 1m"}, backend.CustomConfigLate, "config-backend")
+			assert.Equal(t, []string{"10.0.0.0/8"}, backend.AllowedIPTCP.Rule, "allowlist-source-range")
+		})
+	}
+}
+
 func TestSyncTCPRouteCore(t *testing.T) {
 	defaultBackend := `
 - id: default_pg__tcprule0
@@ -1493,7 +1538,7 @@ spec:
 		l.Port = lport
 		// TODO hardcoded for now, use integration test's framework instead in the future
 		switch lport {
-		case 5432:
+		case 5432, 5433:
 			l.Protocol = gatewayv1.TCPProtocolType
 		case 8443:
 			l.Protocol = gatewayv1.TLSProtocolType
