@@ -478,14 +478,12 @@ func (c *converter) syncTLSRoutes() {
 	})
 	for _, route := range routes {
 		routeSource := newSource(route)
-		c.syncRoute(routeSource, route.Spec.Hostnames, route.Spec.ParentRefs, func(gatewaySource *source, listener *gatewayv1.Listener, hostnames []gatewayv1.Hostname, _ *routeBackends, refEvent *routeParentRefEvent) {
+		c.syncRoute(routeSource, route.Spec.Hostnames, route.Spec.ParentRefs, func(gatewaySource *source, listener *gatewayv1.Listener, hostnames []gatewayv1.Hostname, backends *routeBackends, refEvent *routeParentRefEvent) {
 			for index, rule := range route.Spec.Rules {
 				backend, services := c.createBackend(routeSource, refEvent, fmt.Sprintf("_tlsrule%d", index), true, rule.BackendRefs)
 				if backend != nil {
 					pathLinks := c.createTLSHosts(gatewaySource, routeSource, listener, hostnames, backend)
-					if c.ann != nil {
-						c.ann.ReadAnnotations(backend, services, pathLinks)
-					}
+					backends.acquire(backend, services, pathLinks)
 				}
 			}
 		})
