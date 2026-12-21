@@ -1813,6 +1813,55 @@ host: %[service].%[namespace].svc.cluster.local
 	}
 }
 
+func TestHealthCheckInterval(t *testing.T) {
+	testCases := map[string]struct {
+		value    string
+		expected string // empty means disabled
+		invalid  bool
+	}{
+		"time with suffix":     {value: "10s", expected: "10s"},
+		"days":                 {value: "1d", expected: "1d"},
+		"empty":                {value: ""},
+		"zero":                 {value: "0"},
+		"zero with suffix":     {value: "0s"},
+		"zeros":                {value: "00"},
+		"negative":             {value: "-1"},
+		"negative with suffix": {value: "-10s"},
+		"no suffix":            {value: "5000", expected: "2s", invalid: true},
+		"decimal":              {value: "1.5s", expected: "2s", invalid: true},
+		"negative decimal":     {value: "-1.5", expected: "2s", invalid: true},
+		"not a number":         {value: "abc", expected: "2s", invalid: true},
+		"unknown suffix":       {value: "10zz", expected: "2s", invalid: true},
+		"negative bad suffix":  {value: "-10zz", expected: "2s", invalid: true},
+		"only suffix":          {value: "s", expected: "2s", invalid: true},
+		"only sign":            {value: "-", expected: "2s", invalid: true},
+	}
+	source := &Source{Namespace: "default", Name: "ing1", Type: "ingress"}
+	annDefault := map[string]string{ingtypes.BackHealthCheckInterval: "2s"}
+	for _, key := range []string{ingtypes.BackHealthCheckInterval, ingtypes.BackBackendCheckInterval} {
+		for name, test := range testCases {
+			t.Run(key+"/"+name, func(t *testing.T) {
+				c := setup(t)
+				// health-check-port enables health check by itself, so it should be ignored if the interval disables it
+				ann := map[string]string{key: test.value, ingtypes.BackHealthCheckPort: "4000"}
+				d := c.createBackendData("default/app", source, ann, annDefault)
+				c.createUpdater().buildBackendHealthCheck(d)
+				var expected hatypes.HealthCheck
+				if test.expected != "" {
+					expected = hatypes.HealthCheck{Interval: test.expected, Port: 4000}
+				}
+				assert.Equal(t, expected, d.backend.HealthCheck)
+				var logging string
+				if test.invalid {
+					logging = "WARN ignoring invalid health check interval on ingress 'default/ing1', using '2s': " + test.value
+				}
+				c.logger.CompareLogging(logging)
+				c.teardown()
+			})
+		}
+	}
+}
+
 func TestHSTS(t *testing.T) {
 	testCases := []struct {
 		paths      []string

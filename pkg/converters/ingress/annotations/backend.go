@@ -709,14 +709,38 @@ func (c *updater) buildBackendAgentCheck(d *backData) {
 	d.backend.AgentCheck.Send = d.mapper.Get(ingtypes.BackAgentCheckSend).StringLine()
 }
 
+var regexDisabledHealthCheckInterval = regexp.MustCompile(`^(-[0-9]+|0+)(us|ms|s|m|h|d)?$`)
+
+// parseHealthCheckInterval returns an empty string if the health check
+// should be disabled, which means an empty, zero or negative interval.
+func (c *updater) parseHealthCheckInterval(cfg *ConfigValue) string {
+	// TODO this should come from the default value of the config key, see #1661
+	const defaultInterval = "2s"
+	if cfg.Value == "" || regexDisabledHealthCheckInterval.MatchString(cfg.Value) {
+		return ""
+	}
+	if regexValidTime.MatchString(cfg.Value) {
+		return cfg.Value
+	}
+	c.logger.Warn("ignoring invalid health check interval on %s, using '%s': %s", cfg.Source, defaultInterval, cfg.Value)
+	return defaultInterval
+}
+
 func (c *updater) buildBackendHealthCheck(d *backData) {
+	config := d.mapper.Get(ingtypes.BackHealthCheckInterval)
+	if config.Source == nil {
+		if alias := d.mapper.Get(ingtypes.BackBackendCheckInterval); alias.Source != nil {
+			config = alias
+		}
+	}
+	interval := c.parseHealthCheckInterval(config)
+	if interval == "" {
+		// any other health check option would enable it again
+		return
+	}
 	d.backend.HealthCheck.Addr = d.mapper.Get(ingtypes.BackHealthCheckAddr).StringLine()
 	d.backend.HealthCheck.FallCount = d.mapper.Get(ingtypes.BackHealthCheckFallCount).Int()
-	interval := d.mapper.Get(ingtypes.BackHealthCheckInterval)
-	if interval.Value == "" {
-		interval = d.mapper.Get(ingtypes.BackBackendCheckInterval)
-	}
-	d.backend.HealthCheck.Interval = c.validateTime(interval)
+	d.backend.HealthCheck.Interval = interval
 	d.backend.HealthCheck.Port = d.mapper.Get(ingtypes.BackHealthCheckPort).Int()
 	d.backend.HealthCheck.RiseCount = d.mapper.Get(ingtypes.BackHealthCheckRiseCount).Int()
 	d.backend.HealthCheck.URI = d.mapper.Get(ingtypes.BackHealthCheckURI).StringLine()

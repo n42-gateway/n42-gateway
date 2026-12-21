@@ -2464,6 +2464,67 @@ WARN skipping backend 'echo5:8080' annotation(s) from Ingress 'default/echo5' du
 WARN skipping backend 'echo7:8080' annotation(s) from Ingress 'default/echo7' due to conflict: [balance-algorithm]`)
 }
 
+func TestSyncAnnBackHealthCheckInterval(t *testing.T) {
+	const health = ingtypes.BackHealthCheckInterval
+	const backend = ingtypes.BackBackendCheckInterval // deprecated alias
+	// logged once per backend: the default backend and the echo service
+	const invalidGlobal = `
+WARN ignoring invalid health check interval on <global>, using '2s': abc
+WARN ignoring invalid health check interval on <global>, using '2s': abc`
+	testCases := map[string]struct {
+		global   map[string]string
+		ann      map[string]string
+		expected string // empty means disabled
+		logging  string
+	}{
+		"not declared":            {expected: "2s"},
+		"global":                  {global: map[string]string{health: "10s"}, expected: "10s"},
+		"global alias":            {global: map[string]string{backend: "10s"}, expected: "10s"},
+		"global zero":             {global: map[string]string{health: "0"}},
+		"global alias zero":       {global: map[string]string{backend: "0"}},
+		"global empty":            {global: map[string]string{health: ""}},
+		"global alias empty":      {global: map[string]string{backend: ""}},
+		"global over alias":       {global: map[string]string{health: "10s", backend: "0"}, expected: "10s"},
+		"global empty over alias": {global: map[string]string{health: "", backend: "10s"}},
+		"global invalid": {
+			global:   map[string]string{health: "abc"},
+			expected: "2s",
+			logging:  invalidGlobal,
+		},
+		"global alias invalid": {
+			global:   map[string]string{backend: "abc"},
+			expected: "2s",
+			logging:  invalidGlobal,
+		},
+		"annotation over alias":        {ann: map[string]string{health: "10s", backend: "0"}, expected: "10s"},
+		"annotation empty over alias":  {ann: map[string]string{health: "", backend: "10s"}},
+		"annotation over global":       {global: map[string]string{health: "0"}, ann: map[string]string{health: "10s"}, expected: "10s"},
+		"annotation alias over global": {global: map[string]string{health: ""}, ann: map[string]string{backend: "10s"}, expected: "10s"},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			defer c.teardown()
+			ann := map[string]string{}
+			for key, value := range test.ann {
+				ann["ingress.kubernetes.io/"+key] = value
+			}
+			c.createSvc1AutoAnn(ann)
+			c.cache.IngList = []*networking.Ingress{
+				c.createIng1("default/echo", "echo.example.com", "/", "echo:8080"),
+			}
+			c.cache.Changed.GlobalConfigMapDataNew = test.global
+			// Sync() from testConfig mocks the updater, we need the real one here
+			c.createConverter().Sync(true)
+			interval := c.hconfig.Backends().FindBackend("default", "echo", "8080").HealthCheck.Interval
+			if interval != test.expected {
+				t.Errorf("expected interval '%s', but found '%s'", test.expected, interval)
+			}
+			c.logger.CompareLogging(test.logging)
+		})
+	}
+}
+
 func TestSyncAnnBackHeaderMatch(t *testing.T) {
 	c := setup(t)
 	defer c.teardown()
