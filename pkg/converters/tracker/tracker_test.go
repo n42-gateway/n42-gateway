@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	"github.com/kylelemons/godebug/diff"
+	"github.com/stretchr/testify/assert"
 
 	convtypes "github.com/n42-gateway/n42-gateway/pkg/converters/types"
 )
@@ -345,6 +346,20 @@ ingress
 		c.compareOutputLinks(i, links, test.expOutputLinks)
 		c.teardown()
 	}
+}
+
+func TestGetLinks(t *testing.T) {
+	tr := NewTracker()
+	tr.TrackNames(convtypes.ResourceIngress, "default/app", convtypes.ResourceHABackend, "default_app_8080")
+	tr.TrackNames(convtypes.ResourceService, "default/app", convtypes.ResourceHABackend, "default_app_8080")
+	tr.TrackNames(convtypes.ResourceIngress, "default/app", convtypes.ResourceHAHostname, "app.local")
+	tr.TrackNames(convtypes.ResourceIngress, "default/other", convtypes.ResourceHAHostname, "app.local")
+
+	assert.Equal(t, []convtypes.TrackingRef{
+		{Context: convtypes.ResourceIngress, UniqueName: "default/app"},
+		{Context: convtypes.ResourceService, UniqueName: "default/app"},
+	}, tr.GetLinks(convtypes.ResourceHABackend, "default_app_8080"))
+	assert.Empty(t, tr.GetLinks(convtypes.ResourceHABackend, "missing"))
 }
 
 type testConfig struct {
