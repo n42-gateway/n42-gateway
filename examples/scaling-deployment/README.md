@@ -12,6 +12,7 @@ Ingress resources target exactly one Ingress controller by specifying the
 This document has also the following prerequisites:
 
 * Create a [TLS secret](/examples/PREREQUISITES.md#tls-certificates) named `tls-secret` to be used as default TLS certificate. Here we're assuming you're using the namespace `ìngress-controller`, but it must be changed to reflect your environment.
+* Install the [Kubernetes Metrics Server](https://github.com/kubernetes-sigs/metrics-server#installation). The [HorizontalPodAutoscaler](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/) (HPA) reads the CPU usage of the controller from it.
 
 Create the ingress-controller namespace:
 
@@ -35,7 +36,14 @@ Create a `values.yaml` file:
 
 ```yaml
 controller:
-  replicaCount: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 80
+  resources:
+    requests:
+      cpu: 100m
   ingressClass: haproxy
   extraArgs:
     default-ssl-certificate: ingress-controller/tls-secret
@@ -43,6 +51,9 @@ controller:
 defaultBackend:
   enabled: true
 ```
+
+The HPA runs from 2 to 5 controllers. It adds controllers when their average CPU usage is above 80% of
+the CPU request, and removes them when the usage goes down. Adjust the CPU request to your workload.
 
 Install the N42 Gateway [Helm chart](https://github.com/n42-gateway/charts/blob/release-0.17/n42-gateway/README.md):
 
@@ -69,4 +80,11 @@ NAME                                               READY     STATUS    RESTARTS 
 n42-gateway-1779899633-k045t                       1/1       Running   0          45s
 n42-gateway-1779899633-mhthv                       1/1       Running   0          45s
 n42-n42-gateway-default-backend-1110790216-q5sb6   1/1       Running   0          45s
+```
+
+Check if the HPA reads the CPU usage. If `TARGETS` shows `<unknown>` for more than a few minutes, check the Metrics Server:
+```console
+$ kubectl -n ingress-controller get hpa
+NAME          REFERENCE                TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+n42-gateway   Deployment/n42-gateway   cpu: 5%/80%   2         5         2          2m
 ```
