@@ -42,61 +42,48 @@ $ kubectl run http-svc \
   --expose
 ```
 
-## Default backend
-
-Deploy a default backend used to serve `404 Not Found` pages:
-
-```console
-$ kubectl run ingress-default-backend \
-  --namespace=ingress-controller \
-  --image=gcr.io/google_containers/defaultbackend:1.0 \
-  --port=8080 \
-  --limits=cpu=10m,memory=20Mi \
-  --expose
-```
-
-Check if the default backend is up and running:
-
-```console
-$ kubectl --namespace=ingress-controller get pod
-NAME                                       READY     STATUS    RESTARTS   AGE
-ingress-default-backend-1110790216-gqr61   1/1       Running   0          10s
-```
-
-## ConfigMap
-
-Create a ConfigMap named `haproxy-ingress`:
-
-```console
-$ kubectl --namespace=ingress-controller create configmap haproxy-ingress
-configmap "haproxy-ingress" created
-```
-
-A ConfigMap is used to provide global or default configuration like
-timeouts, SSL/TLS settings, a syslog service endpoint and so on. The
-ConfigMap can be edited or replaced later in order to apply new
-configuration on a running ingress controller. See the [list of supported options](https://github.com/jcmoraisjr/haproxy-ingress#configmap).
-
-## RBAC Authorization
-
-Check the [RBAC sample](/examples/rbac) if deploying on a cluster with
-[RBAC authorization](https://kubernetes.io/docs/admin/authorization/rbac/).
-
 ## Controller
 
-Deploy HAProxy Ingress:
+Create a `values.yaml` file:
+
+```yaml
+controller:
+  ingressClass: haproxy
+  extraArgs:
+    default-ssl-certificate: ingress-controller/tls-secret
+    watch-ingress-without-class: "true"
+  service:
+    type: NodePort
+    externalTrafficPolicy: Cluster
+defaultBackend:
+  enabled: true
+```
+
+Install the N42 Gateway [Helm chart](https://github.com/n42-gateway/charts/blob/release-0.17/n42-gateway/README.md):
 
 ```console
-$ kubectl --namespace=ingress-controller create -f haproxy-ingress.yaml
+$ helm repo add n42 https://n42-gateway.github.io/charts
+$ helm upgrade n42 n42/n42-gateway \
+  --install \
+  --create-namespace --namespace ingress-controller \
+  --version 0.17.0 \
+  -f values.yaml
 ```
+
+The chart also creates the service account and the RBAC resources that the controller needs.
+
+Use `controller.config` to provide global or default configuration like timeouts,
+SSL/TLS settings, a syslog service endpoint and so on. Change `values.yaml` and
+run the same `helm upgrade` command to apply a new configuration on a running
+controller. See the [list of supported options](https://n42-gateway.github.io/docs/configuration/keys/).
 
 Check if the controller was successfully deployed:
 
 ```console
 $ kubectl --namespace=ingress-controller get pod -w
-NAME                                       READY     STATUS    RESTARTS   AGE
-haproxy-ingress-2556761959-tv20k           1/1       Running   0          12s
-ingress-default-backend-1110790216-gqr61   1/1       Running   0          3m
+NAME                                               READY     STATUS    RESTARTS   AGE
+n42-gateway-2556761959-tv20k                       1/1       Running   0          12s
+n42-n42-gateway-default-backend-1110790216-gqr61   1/1       Running   0          12s
 ^C
 ```
 
@@ -125,11 +112,10 @@ spec:
 EOF
 ```
 
-Expose the Ingress controller as a `type=NodePort` service:
+Find the node port of the controller service:
 
 ```console
-$ kubectl --namespace=ingress-controller expose deploy/haproxy-ingress --type=NodePort
-$ kubectl --namespace=ingress-controller get svc/haproxy-ingress -oyaml
+$ kubectl --namespace=ingress-controller get svc/n42-gateway -oyaml
 ```
 
 Look for `nodePort` field next to `port: 80`.
@@ -170,14 +156,14 @@ request_uri=http://foo.bar:8080/
 
 ## Troubleshooting
 
-If you have any problem, check logs and events of HAProxy Ingress POD:
+If you have any problem, check logs and events of the N42 Gateway POD:
 
 ```console
-$ kubectl --namespace=ingress-controller get pod -l run=haproxy-ingress
-NAME                                       READY     STATUS    RESTARTS   AGE
-haproxy-ingress-2556761959-tv20k           1/1       Running   0          9m
+$ kubectl --namespace=ingress-controller get pod -l app.kubernetes.io/name=n42-gateway
+NAME                           READY     STATUS    RESTARTS   AGE
+n42-gateway-2556761959-tv20k   1/1       Running   0          9m
 ...
 
-$ kubectl --namespace=ingress-controller logs -l run=haproxy-ingress
-$ kubectl --namespace=ingress-controller describe pod -l run=haproxy-ingress
+$ kubectl --namespace=ingress-controller logs -l app.kubernetes.io/name=n42-gateway
+$ kubectl --namespace=ingress-controller describe pod -l app.kubernetes.io/name=n42-gateway
 ```

@@ -13,6 +13,12 @@ This document has also the following prerequisites:
 
 * Create a [TLS secret](/examples/PREREQUISITES.md#tls-certificates) named `tls-secret` to be used as default TLS certificate.  Here we're assuming you're using the namespace `ìngress-controller`, but it must be changed to reflect your environment.
 
+Create the ingress-controller namespace:
+
+```console
+$ kubectl create ns ingress-controller
+```
+
 Creating the TLS secret:
 
 ```console
@@ -23,45 +29,47 @@ $ kubectl create secret tls tls-secret --cert=tls.crt --key=tls.key -n ingress-c
 $ rm -v tls.crt tls.key
 ```
 
-## Default Backend
-
-The default backend is a service of handling all url paths and hosts the haproxy controller doesn't understand. Deploy the default-http-backend as follow:
-
-```console
-$ kubectl apply -f ../../deployment/nginx/default-backend.yaml 
-deployment "default-http-backend" configured
-service "default-http-backend" configured
-
-$ kubectl -n kube-system get svc
-NAME                   CLUSTER-IP    EXTERNAL-IP   PORT(S)   AGE
-default-http-backend   192.168.3.4   <none>        80/TCP    30m
-
-$ kubectl -n kube-system get pods
-NAME                                    READY     STATUS    RESTARTS   AGE
-default-http-backend-q5sb6              1/1       Running   0          30m
-```
-
-## RBAC Authorization
-
-Check the [RBAC sample](/examples/rbac) if deploying on a cluster with
-[RBAC authorization](https://kubernetes.io/docs/admin/authorization/rbac/).
-
 ## Ingress DaemonSet
 
-Deploy the daemonset as follows:
+Create a `values.yaml` file:
+
+```yaml
+controller:
+  kind: DaemonSet
+  daemonset:
+    useHostPort: true
+  ingressClass: haproxy
+  extraArgs:
+    default-ssl-certificate: ingress-controller/tls-secret
+    watch-ingress-without-class: "true"
+  service:
+    type: ClusterIP
+defaultBackend:
+  enabled: true
+```
+
+Install the N42 Gateway [Helm chart](https://github.com/n42-gateway/charts/blob/release-0.17/n42-gateway/README.md):
 
 ```console
-$ kubectl apply -f haproxy-ingress-daemonset.yaml
+$ helm repo add n42 https://n42-gateway.github.io/charts
+$ helm upgrade n42 n42/n42-gateway \
+  --install \
+  --create-namespace --namespace ingress-controller \
+  --version 0.17.0 \
+  -f values.yaml
 ```
+
+The chart also creates the service account and the RBAC resources that the controller needs.
 
 Check if the controller was successfully deployed:
 ```console
-$ kubectl -n kube-system get ds
-NAME               DESIRED   CURRENT   READY     NODE-SELECTOR   AGE
-haproxy-ingress   2         2         2         <none>          45s
+$ kubectl -n ingress-controller get ds
+NAME          DESIRED   CURRENT   READY     UP-TO-DATE   AVAILABLE   NODE SELECTOR   AGE
+n42-gateway   2         2         2         2            2           <none>          45s
 
-$ kubectl -n kube-system get pods
-NAME                                    READY     STATUS    RESTARTS   AGE
-default-http-backend-q5sb6              1/1       Running   0          45m
-haproxy-ingress-km32x                   1/1       Running   0          1m
+$ kubectl -n ingress-controller get pods
+NAME                                               READY     STATUS    RESTARTS   AGE
+n42-gateway-km32x                                  1/1       Running   0          45s
+n42-gateway-x7c9p                                  1/1       Running   0          45s
+n42-n42-gateway-default-backend-1110790216-q5sb6   1/1       Running   0          45s
 ```
