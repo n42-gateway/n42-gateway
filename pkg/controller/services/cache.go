@@ -46,8 +46,8 @@ import (
 	convtypes "github.com/n42-gateway/n42-gateway/pkg/converters/types"
 )
 
-func createCacheFacade(ctx context.Context, client client.Client, config *config.Config, tracker convtypes.Tracker, sslCerts *SSL, dynconfig *convtypes.DynamicConfig, svcleader *svcLeader) *c {
-	c := &c{
+func createCacheFacade(ctx context.Context, client client.Client, config *config.Config, tracker convtypes.Tracker, sslCerts *SSL, dynconfig *convtypes.DynamicConfig) *c {
+	return &c{
 		ctx:       ctx,
 		log:       logr.FromContextOrDiscard(ctx).WithName("cache"),
 		config:    config,
@@ -56,8 +56,6 @@ func createCacheFacade(ctx context.Context, client client.Client, config *config
 		sslCerts:  sslCerts,
 		dynconfig: dynconfig,
 	}
-	svcleader.addSubscriber(func(_ context.Context, isLeader bool) { c.leader = isLeader })
-	return c
 }
 
 type c struct {
