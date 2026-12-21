@@ -28,6 +28,7 @@ import (
 	"encoding/asn1"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"os"
@@ -50,7 +51,8 @@ func CreateSSLCerts(c *config.Config) *SSL {
 
 // SSL ...
 type SSL struct {
-	c *config.Config
+	c              *config.Config
+	placeholderPEM []byte
 }
 
 type sslCert struct {
@@ -185,10 +187,17 @@ func (s *SSL) buildCertFromCrtAndKey(fileName string, crt, key, ca []byte) (*ssl
 	}
 	crt = append(crt, '\n')
 	output := append(crt, key...)
+	pemSHA1 := sha1.Sum(output)
+	if s.c.Mode == config.ModeWebhook {
+		// security: the real key must not reach a file that the webhook-checker sandbox can read
+		if s.placeholderPEM == nil {
+			return nil, errors.New("placeholder certificate is not created yet")
+		}
+		output = s.placeholderPEM
+	}
 	if err := os.WriteFile(fileName, output, 0600); err != nil {
 		return nil, err
 	}
-	pemSHA1 := sha1.Sum(output)
 	return &sslCert{
 		Certificate: tlsCrt.Leaf,
 		CAFileName:  caFileName,
@@ -235,6 +244,10 @@ func (s *SSL) createFakeCertAndCA() (crtFile, caFile convtypes.CrtFile, err erro
 	)
 	if err != nil {
 		return crtFile, caFile, err
+	}
+	if s.c.Mode == config.ModeWebhook {
+		// security: the webhook-checker sandbox runs user snippets
+		s.placeholderPEM = slices.Concat(fakeCrt, []byte{'\n'}, fakeKey)
 	}
 	fakeCA, _, err := s.createSelfSignedCert("Fake CA", nil, nil)
 	if err != nil {
