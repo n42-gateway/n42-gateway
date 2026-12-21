@@ -43,6 +43,12 @@ func NewOptions() *Options {
 		HAProxyGracePeriod:      20 * time.Second,
 		UpdateStatusOnShutdown:  true,
 		EnableEndpointSlicesAPI: true,
+		Mode:                    ModeController,
+		WebhookAddr:             ":8443",
+		WebhookCertDir:          "/etc/n42-gateway/webhook-tls",
+		WebhookTimeout:          10 * time.Second,
+		WebhookFailurePolicy:    "Ignore",
+		WebhookCheckerSocket:    "/run/n42-gateway-webhook-checker/checker.sock",
 		LogLevel:                2,
 	}
 }
@@ -60,6 +66,15 @@ type Options struct {
 	ReloadStrategy           string
 	MaxOldConfigFiles        int
 	ValidateConfig           bool
+	Mode                     string
+	WebhookAddr              string
+	WebhookCertDir           string
+	WebhookCertSecret        string
+	WebhookConfiguration     string
+	WebhookService           string
+	WebhookTimeout           time.Duration
+	WebhookFailurePolicy     string
+	WebhookCheckerSocket     string
 	ControllerClass          string
 	FullControllerName       string
 	WatchIngressWithoutClass bool
@@ -199,6 +214,53 @@ func (o *Options) AddFlags(fs *flag.FlagSet) {
 		"only happen when HAProxy needs to be reloaded. If validation fails, HAProxy "+
 		"Ingress will log the error and set the metric 'n42gateway_update_success' "+
 		"as failed (zero)",
+	)
+
+	fs.StringVar(&o.Mode, "mode", o.Mode, ""+
+		"Defines how this process runs: 'controller' runs the ingress controller, 'webhook' "+
+		"runs the validating admission webhook, and 'webhook-checker' runs 'haproxy -c' for "+
+		"the webhook in a sandbox container.",
+	)
+
+	fs.StringVar(&o.WebhookAddr, "webhook-addr", o.WebhookAddr, ""+
+		"HTTPS address of the admission server when --mode=webhook.",
+	)
+
+	fs.StringVar(&o.WebhookCertDir, "webhook-cert-dir", o.WebhookCertDir, ""+
+		"Directory with tls.crt and tls.key of the admission server when --mode=webhook.",
+	)
+
+	fs.StringVar(&o.WebhookCertSecret, "webhook-cert-secret", o.WebhookCertSecret, ""+
+		"Name of the Secret, in the namespace of the pod, that the webhook creates and "+
+		"fills with its own CA and server certificate, and renews before they expire. "+
+		"The webhook writes tls.crt and tls.key of the Secret to --webhook-cert-dir, "+
+		"which must be writable. If empty, the webhook does not manage its "+
+		"certificate. Only with --mode=webhook.",
+	)
+
+	fs.StringVar(&o.WebhookConfiguration, "webhook-configuration", o.WebhookConfiguration, ""+
+		"Name of the ValidatingWebhookConfiguration that gets the CA of the webhook in "+
+		"its caBundle, and that owns the Secret. Required with --webhook-cert-secret.",
+	)
+
+	fs.StringVar(&o.WebhookService, "webhook-service", o.WebhookService, ""+
+		"Name of the Service of the webhook, in the namespace of the pod. The server "+
+		"certificate is valid for its DNS names. Required with --webhook-cert-secret.",
+	)
+
+	fs.DurationVar(&o.WebhookTimeout, "webhook-timeout", o.WebhookTimeout, ""+
+		"The timeoutSeconds of the webhook configuration, from 1s to 30s. The webhook "+
+		"stops its check before this timeout, by the smaller of 1s and half of the "+
+		"timeout. It then logs an error and follows --webhook-failure-policy.",
+	)
+
+	fs.StringVar(&o.WebhookFailurePolicy, "webhook-failure-policy", o.WebhookFailurePolicy, ""+
+		"The failurePolicy of the webhook configuration, Ignore or Fail. Used when the "+
+		"check runs out of time or cannot run.",
+	)
+
+	fs.StringVar(&o.WebhookCheckerSocket, "webhook-checker-socket", o.WebhookCheckerSocket, ""+
+		"Unix socket between the webhook and the webhook-checker.",
 	)
 
 	fs.StringVar(&o.ControllerClass, "controller-class", o.ControllerClass, ""+
