@@ -21,8 +21,11 @@ import (
 	"log"
 	"os"
 
+	ctrl "sigs.k8s.io/controller-runtime"
+
 	"github.com/n42-gateway/n42-gateway/pkg/controller/config"
 	"github.com/n42-gateway/n42-gateway/pkg/controller/launch"
+	"github.com/n42-gateway/n42-gateway/pkg/controller/webhook/checker"
 )
 
 func main() {
@@ -33,11 +36,25 @@ func main() {
 	if err != nil {
 		log.Fatalf("unable to parse command-line arguments: %s\n", err)
 	}
+	if err := config.ValidateMode(opt); err != nil {
+		log.Fatalf("invalid command-line arguments: %s\n", err)
+	}
+	if opt.Mode == config.ModeWebhookChecker {
+		// security: the checker runs without Kubernetes credentials, so it must not build the controller config, which calls the API server
+		if err := checker.Run(ctrl.SetupSignalHandler(), opt); err != nil {
+			log.Fatal(err.Error())
+		}
+		return
+	}
 	cfg, err := config.Create(opt)
 	if err != nil {
 		log.Fatalf("unable to parse static config: %s\n", err)
 	}
-	if err := launch.Run(cfg); err != nil {
+	run := launch.Run
+	if cfg.Mode == config.ModeWebhook {
+		run = launch.RunWebhook
+	}
+	if err := run(cfg); err != nil {
 		log.Fatal(err.Error())
 	}
 }
