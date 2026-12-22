@@ -89,6 +89,7 @@ metadata:
     n42-gateway.github.io/ssl-redirect: "false"
   name: bluegreen
 spec:
+  ingressClassName: n42
   rules:
   - host: bluegreen.example.com
     http:
