@@ -56,6 +56,7 @@ The following command-line options are supported:
 | [`--master-socket`](#master-socket)                     | socket path                | use embedded haproxy    | v0.12 |
 | [`--master-worker`](#master-worker)                     | [true\|false]              | `true`                  | v0.14 |
 | [`--max-old-config-files`](#max-old-config-files)       | num of files               | `0`                     |       |
+| [`--mode`](#webhook)                                    | [controller\|webhook\|webhook-checker] | `controller` | v0.18 |
 | [`--profiling`](#stats)                                 | [true\|false]              | `true`                  |       |
 | [`--publish-address`](#publish-address)                 | list of hostname/IP        |                         | v0.15 |
 | [`--publish-service`](#publish-service)                 | namespace/servicename      |                         |       |
@@ -86,6 +87,14 @@ The following command-line options are supported:
 | [`--watch-ingress`](#watch-ingress)                     | [true\|false]              | `true`                  | v0.17 |
 | [`--watch-ingress-without-class`](#ingress-class)       | [true\|false]              | `false`                 | v0.12 |
 | [`--watch-namespace`](#watch-namespace)                 | namespace                  | all namespaces          |       |
+| [`--webhook-addr`](#webhook)                            | tcp address                | `:8443`                 | v0.18 |
+| [`--webhook-cert-dir`](#webhook)                        | directory                  | `/etc/n42-gateway/webhook-tls` | v0.18 |
+| [`--webhook-cert-secret`](#webhook)                     | secret name                |                         | v0.18 |
+| [`--webhook-checker-socket`](#webhook)                  | socket path                | `/run/n42-gateway-webhook-checker/checker.sock` | v0.18 |
+| [`--webhook-configuration`](#webhook)                   | webhook configuration name |                         | v0.18 |
+| [`--webhook-failure-policy`](#webhook)                  | [Ignore\|Fail]             | `Ignore`                | v0.18 |
+| [`--webhook-service`](#webhook)                         | service name               |                         | v0.18 |
+| [`--webhook-timeout`](#webhook)                         | duration, 1s to 30s        | `10s`                   | v0.18 |
 
 ---
 
@@ -942,3 +951,23 @@ Enables Ingress API watch and parse. This option is enabled by default. Add `--w
 By default the proxy will be configured using all namespaces from the Kubernetes cluster. Use
 `--watch-namespace` with the name of a namespace to watch and build the configuration of a
 single namespace.
+
+---
+
+### Webhook
+
+Since v0.18
+
+Options of the [admission webhook]({{% relref "admission-webhook" %}}). The Helm chart sets them.
+
+* `--mode`: Defines what the process runs. `controller` runs the controller. `webhook` runs the admission webhook. `webhook-checker` runs `haproxy -c` for the webhook, in a container without Kubernetes credentials. Defaults to `controller`.
+* `--webhook-addr`: HTTPS address of the admission webhook. Defaults to `:8443`.
+* `--webhook-cert-dir`: Directory with the `tls.crt` and `tls.key` files of the admission webhook. Defaults to `/etc/n42-gateway/webhook-tls`.
+* `--webhook-cert-secret`: Name of the Secret of the [certificate]({{% relref "admission-webhook#certificate" %}}) that the webhook makes and renews. The Secret is in the namespace of the `POD_NAMESPACE` environment variable. The webhook writes the `tls.crt` and `tls.key` of the Secret to `--webhook-cert-dir`, so this directory must be writable. When empty, the default, the webhook does not make a certificate and only reads the files in `--webhook-cert-dir`. Only for `--mode=webhook`.
+* `--webhook-checker-socket`: Unix socket between the `webhook` and the `webhook-checker` processes. Defaults to `/run/n42-gateway-webhook-checker/checker.sock`.
+* `--webhook-configuration`: Name of the ValidatingWebhookConfiguration of the webhook. The webhook writes its CA to the `caBundle` field of this object, and makes this object the owner of the Secret. Required with `--webhook-cert-secret`.
+* `--webhook-failure-policy`: `Ignore` or `Fail`, the same value as `failurePolicy` in the webhook configuration. The webhook follows it when the check runs out of time or cannot run. Defaults to `Ignore`.
+* `--webhook-service`: Name of the Service of the webhook, in the namespace of the pod. The certificate is valid for the names `<service>.<namespace>.svc` and `<service>.<namespace>.svc.cluster.local`. Required with `--webhook-cert-secret`.
+* `--webhook-timeout`: From `1s` to `30s`, the same value as `timeoutSeconds` in the webhook configuration. The webhook stops its check 1 second earlier, or at half of the timeout if the timeout is less than 2 seconds. Defaults to `10s`.
+
+With `--mode=webhook`, the options that build the configuration keep their meaning. Start the webhook with the options of the controller and with the `POD_NAME` and `POD_NAMESPACE` environment variables, so that it renders the same configuration. The webhook does not reload HAProxy, elect a leader, update the status of objects or run ACME. It does not use the options that configure only these tasks, but an invalid value of one of them still stops the webhook at start-up.
