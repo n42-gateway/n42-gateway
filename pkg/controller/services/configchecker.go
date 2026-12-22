@@ -228,6 +228,8 @@ func (cc *ConfigChecker) Check(ctx context.Context, candidate *Candidate, onlyIf
 		return nil, err
 	}
 	converterOptions := buildConverterOptions(cc.cfg, instanceOptions, logger, facade, trk, dynConfig, cc.fakeCrt, cc.fakeCA)
+	// a check runs one full sync on a new tracker, so no partial sync reads these links
+	converterOptions.TrackRouteBackends = true
 	if err := converters.NewConverter(utils.NewTimer(nil), instance.Config(), changed, converterOptions).Sync(); err != nil {
 		return nil, fmt.Errorf("error building the configuration: %w", err)
 	}

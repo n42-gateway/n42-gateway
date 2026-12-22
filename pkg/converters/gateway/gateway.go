@@ -1050,6 +1050,13 @@ func (c *converter) createBackend(routeSource *source, refEvent *routeParentRefE
 	if len(backends) == 0 {
 		return errorResponse(), nil
 	}
+	// the admission webhook names these objects when haproxy rejects the backend
+	if c.options.TrackRouteBackends {
+		c.tracker.TrackNames(convtypes.ResourceType(routeSource.Kind), routeSource.Namespace+"/"+routeSource.Name, convtypes.ResourceHABackend, habackend.ID)
+		for _, svc := range svclist {
+			c.tracker.TrackNames(convtypes.ResourceService, svc.Namespace+"/"+svc.Name, convtypes.ResourceHABackend, habackend.ID)
+		}
+	}
 	cl := make([]*convutils.WeightCluster, len(backends))
 	for i := range backends {
 		cl[i] = &backends[i].cl

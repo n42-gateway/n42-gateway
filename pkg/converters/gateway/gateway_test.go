@@ -444,6 +444,99 @@ WARN skipping service 'echoserver' on HTTPRoute 'default/web': service not found
 	})
 }
 
+func TestSyncBackendTracking(t *testing.T) {
+	passthrough := gatewayv1.TLSModePassthrough
+	testCases := map[string]struct {
+		config   func(c *testConfig)
+		disabled bool
+		backend  string
+		expLinks []convtypes.TrackingRef
+	}{
+		"HTTPRoute": {
+			config: func(c *testConfig) {
+				c.createGateway1("default/web", "l1")
+				c.createHTTPRoute1("default/web", "web", "echoserver1:8080,echoserver2:8080")
+				c.createService1("default/echoserver1", "8080", "172.17.0.11")
+				c.createService1("default/echoserver2", "8080", "172.17.0.12")
+			},
+			backend: "default_web__rule0",
+			expLinks: []convtypes.TrackingRef{
+				{Context: convtypes.ResourceHTTPRoute, UniqueName: "default/web"},
+				{Context: convtypes.ResourceService, UniqueName: "default/echoserver1"},
+				{Context: convtypes.ResourceService, UniqueName: "default/echoserver2"},
+			},
+		},
+		"HTTPRoute with a Service in another namespace": {
+			config: func(c *testConfig) {
+				c.createGateway1("default/web", "l1")
+				r := c.createHTTPRoute1("default/web", "web", "echoserver:8080")
+				c.createService1("apps/echoserver", "8080", "172.17.0.11")
+				r.Spec.Rules[0].BackendRefs[0].Namespace = ptr.To[gatewayv1.Namespace]("apps")
+				c.cache.ReferenceGrantList = []*gatewayv1.ReferenceGrant{{
+					ObjectMeta: v1.ObjectMeta{Namespace: "apps", Name: "web"},
+					Spec: gatewayv1.ReferenceGrantSpec{
+						From: []gatewayv1.ReferenceGrantFrom{{Group: gatewayv1.GroupName, Kind: "HTTPRoute", Namespace: "default"}},
+						To:   []gatewayv1.ReferenceGrantTo{{Kind: "Service"}},
+					},
+				}}
+			},
+			backend: "default_web__rule0",
+			expLinks: []convtypes.TrackingRef{
+				{Context: convtypes.ResourceHTTPRoute, UniqueName: "default/web"},
+				{Context: convtypes.ResourceService, UniqueName: "apps/echoserver"},
+			},
+		},
+		"HTTPRoute without the option": {
+			config: func(c *testConfig) {
+				c.createGateway1("default/web", "l1")
+				c.createHTTPRoute1("default/web", "web", "echoserver:8080")
+				c.createService1("default/echoserver", "8080", "172.17.0.11")
+			},
+			disabled: true,
+			backend:  "default_web__rule0",
+			expLinks: []convtypes.TrackingRef{},
+		},
+		"TLSRoute": {
+			config: func(c *testConfig) {
+				g := c.createGateway1("default/web", "l1:8443")
+				r := c.createTLSRoute1("default/web", "web", "echoserver:8443")
+				c.createService1("default/echoserver", "8443", "172.17.0.11")
+				g.Spec.Listeners[0].TLS = &gatewayv1.ListenerTLSConfig{Mode: &passthrough}
+				r.Spec.Hostnames = append(r.Spec.Hostnames, "domain.local")
+			},
+			backend: "default_web__tlsrule0",
+			expLinks: []convtypes.TrackingRef{
+				{Context: convtypes.ResourceService, UniqueName: "default/echoserver"},
+				{Context: convtypes.ResourceTLSRoute, UniqueName: "default/web"},
+			},
+		},
+		"TCPRoute": {
+			config: func(c *testConfig) {
+				c.createGateway1("default/pg", "l1:5432")
+				c.createTCPRoute1("default/pg", "pg", "postgres:15432")
+				c.createService1("default/postgres", "15432", "172.17.0.11")
+			},
+			backend: "default_pg__tcprule0",
+			expLinks: []convtypes.TrackingRef{
+				{Context: convtypes.ResourceService, UniqueName: "default/postgres"},
+				{Context: convtypes.ResourceTCPRoute, UniqueName: "default/pg"},
+			},
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			_ = c.createGatewayClass("haproxy")
+			test.config(c)
+			conv := c.createConverter()
+			conv.options.TrackRouteBackends = !test.disabled
+			_ = conv.Sync(true)
+			assert.Contains(t, c.hconfig.Backends().Items(), test.backend)
+			assert.Equal(t, test.expLinks, c.tracker.GetLinks(convtypes.ResourceHABackend, test.backend))
+		})
+	}
+}
+
 func TestSyncHTTPRouteWeight(t *testing.T) {
 	runTestSync(t, []testCaseSync{
 		{

@@ -50,6 +50,8 @@ type ConverterOptions struct {
 	HasGateway       bool
 	HasTLSRoute      bool
 	HasTCPRoute      bool
+	// unset in the controller: its partial sync removes every backend that these links reach
+	TrackRouteBackends bool
 }
 
 // DynamicConfig ...

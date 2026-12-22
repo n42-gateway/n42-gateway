@@ -40,6 +40,7 @@ import (
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/n42-gateway/n42-gateway/pkg/controller/config"
+	convtypes "github.com/n42-gateway/n42-gateway/pkg/converters/types"
 	"github.com/n42-gateway/n42-gateway/pkg/haproxy"
 	"github.com/n42-gateway/n42-gateway/pkg/types"
 )
@@ -725,6 +726,50 @@ func TestCheckNilCandidateChecksStoredObjects(t *testing.T) {
 	assert.Nil(t, res.Invalid)
 	assert.Equal(t, 1, calls)
 	assert.Equal(t, []string{"Ingress default/app"}, res.Sources("default_app_8080"))
+}
+
+func TestCheckNamesGatewayAPISources(t *testing.T) {
+	cc := newTestChecker(t, validConfig,
+		appService(),
+		&gatewayv1.GatewayClass{ObjectMeta: metav1.ObjectMeta{Name: "n42"}, Spec: gatewayv1.GatewayClassSpec{ControllerName: testController}},
+		&gatewayv1.Gateway{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "gw"},
+			Spec: gatewayv1.GatewaySpec{
+				GatewayClassName: "n42",
+				Listeners: []gatewayv1.Listener{{
+					Name:          "http",
+					Port:          80,
+					Protocol:      gatewayv1.HTTPProtocolType,
+					AllowedRoutes: &gatewayv1.AllowedRoutes{Namespaces: &gatewayv1.RouteNamespaces{From: ptr.To(gatewayv1.NamespacesFromSame)}},
+				}},
+			},
+		},
+	)
+	cc.cfg.HasGateway = true
+	cc.cfg.HasGatewayV1 = true
+	// a route read from the fake client has no kind, and the converter needs it
+	route := &gatewayv1.HTTPRoute{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "web"},
+		Spec: gatewayv1.HTTPRouteSpec{
+			CommonRouteSpec: gatewayv1.CommonRouteSpec{ParentRefs: []gatewayv1.ParentReference{{Name: "gw"}}},
+			Rules: []gatewayv1.HTTPRouteRule{{BackendRefs: []gatewayv1.HTTPBackendRef{{BackendRef: gatewayv1.BackendRef{
+				BackendObjectReference: gatewayv1.BackendObjectReference{Name: "app", Port: ptr.To[gatewayv1.PortNumber](8080)},
+			}}}}},
+		},
+	}
+	candidate := &Candidate{GroupKind: gkHTTPRoute, Namespace: "default", Name: "web", Object: jsonOf(t, route)}
+
+	res, err := cc.Check(context.Background(), candidate, true)
+
+	require.NoError(t, err)
+	assert.Contains(t, renderedConfig(t, cc), "backend default_web__rule0\n")
+	assert.Equal(t, []string{"HTTPRoute default/web", "Service default/app"}, res.Sources("default_web__rule0"))
+}
+
+// the controller runs partial syncs, which remove every route backend that these links reach
+func TestControllerDoesNotTrackRouteBackends(t *testing.T) {
+	options := buildConverterOptions(&config.Config{}, haproxy.InstanceOptions{}, nil, nil, nil, nil, convtypes.CrtFile{}, convtypes.CrtFile{})
+	assert.False(t, options.TrackRouteBackends)
 }
 
 func TestCheckUsesGlobalConfigMapCandidate(t *testing.T) {
