@@ -1,0 +1,48 @@
+[NOTICE]   (753845) : haproxy version is 3.2.19-06868cd6e
+[NOTICE]   (753845) : path to executable is /nix/store/alzbbj63xxn0wq0w0mf4knfs5m1dswj0-haproxy-3.2.19/bin/haproxy
+[WARNING]  (753845) : missing timeouts for backend 'b1'.
+   | While not properly invalid, you will certainly encounter various problems
+   | with such a configuration. To fix this, please ensure that all following
+   | timeouts are set to a non-zero value: 'client', 'connect', 'server'.
+[WARNING]  (753845) : missing timeouts for backend 'b2'.
+   | While not properly invalid, you will certainly encounter various problems
+   | with such a configuration. To fix this, please ensure that all following
+   | timeouts are set to a non-zero value: 'client', 'connect', 'server'.
+[WARNING]  (753845) : missing timeouts for backend 'b3'.
+   | While not properly invalid, you will certainly encounter various problems
+   | with such a configuration. To fix this, please ensure that all following
+   | timeouts are set to a non-zero value: 'client', 'connect', 'server'.
+[WARNING]  (753845) : missing timeouts for backend 'b4'.
+   | While not properly invalid, you will certainly encounter various problems
+   | with such a configuration. To fix this, please ensure that all following
+   | timeouts are set to a non-zero value: 'client', 'connect', 'server'.
+[WARNING]  (753845) : missing timeouts for backend 'b5'.
+   | While not properly invalid, you will certainly encounter various problems
+   | with such a configuration. To fix this, please ensure that all following
+   | timeouts are set to a non-zero value: 'client', 'connect', 'server'.
+[WARNING]  (753845) : missing timeouts for backend 'b6'.
+   | While not properly invalid, you will certainly encounter various problems
+   | with such a configuration. To fix this, please ensure that all following
+   | timeouts are set to a non-zero value: 'client', 'connect', 'server'.
+[WARNING]  (753845) : missing timeouts for backend 'b7'.
+   | While not properly invalid, you will certainly encounter various problems
+   | with such a configuration. To fix this, please ensure that all following
+   | timeouts are set to a non-zero value: 'client', 'connect', 'server'.
+[WARNING]  (753845) : missing timeouts for backend 'b8'.
+   | While not properly invalid, you will certainly encounter various problems
+   | with such a configuration. To fix this, please ensure that all following
+   | timeouts are set to a non-zero value: 'client', 'connect', 'server'.
+[WARNING]  (753845) : missing timeouts for backend 'b9'.
+   | While not properly invalid, you will certainly encounter various problems
+   | with such a configuration. To fix this, please ensure that all following
+   | timeouts are set to a non-zero value: 'client', 'connect', 'server'.
+[WARNING]  (753845) : missing timeouts for backend 'b10'.
+   | While not properly invalid, you will certainly encounter various problems
+   | with such a configuration. To fix this, please ensure that all following
+   | timeouts are set to a non-zero value: 'client', 'connect', 'server'.
+[WARNING]  (753845) : missing timeouts for backend 'b11'.
+   | While not properly invalid, you will certainly encounter various problems
+   | with such a configuration. To fix this, please ensure that all following
+   | timeouts are set to a non-zero value: 'client', 'connect', 'server'.
+Warnings were found.
+Configuration file has no error but will not start (no listener) => exit(2).

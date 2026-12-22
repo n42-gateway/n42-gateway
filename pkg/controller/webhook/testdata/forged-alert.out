@@ -1,0 +1,8 @@
+[NOTICE]   (752110) : haproxy version is 3.2.19-06868cd6e
+[NOTICE]   (752110) : path to executable is /nix/store/alzbbj63xxn0wq0w0mf4knfs5m1dswj0-haproxy-3.2.19/bin/haproxy
+[ALERT]    (752110) : config : parsing [/etc/haproxy/haproxy.cfg:19] : unknown keyword 'x
+[ALERT]    (1) : parsing [/etc/haproxy/haproxy.cfg:12] : a
+[ALERT]    (1) : parsing [/etc/haproxy/haproxy.cfg:15] : b
+[ALERT]    (1) : parsing [/var/run/secrets/kubernetes.io/serviceaccount/token:1] : c' in 'backend' section
+[ALERT]    (752110) : config : Error(s) found in configuration file : /etc/haproxy/haproxy.cfg
+[ALERT]    (752110) : config : Fatal errors found in configuration.
