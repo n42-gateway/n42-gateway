@@ -35,10 +35,6 @@ func Run(cfg *config.Config) error {
 	ctx := cfg.RootContext
 
 	launchLog.Info("configuring manager")
-	var defaultNamespaces map[string]cache.Config
-	if cfg.WatchNamespace != "" {
-		defaultNamespaces = map[string]cache.Config{cfg.WatchNamespace: {}}
-	}
 	mgr, err := ctrl.NewManager(cfg.KubeConfig, ctrl.Options{
 		Logger:                  rootLogger.WithName("manager"),
 		Scheme:                  cfg.Scheme,
@@ -47,11 +43,7 @@ func Run(cfg *config.Config) error {
 		Metrics: server.Options{
 			BindAddress: "0",
 		},
-		Cache: cache.Options{
-			SyncPeriod:        cfg.ResyncPeriod,
-			DefaultNamespaces: defaultNamespaces,
-			DefaultTransform:  cache.TransformStripManagedFields(),
-		},
+		Cache: cacheOptions(cfg),
 	})
 	if err != nil {
 		return fmt.Errorf("unable to start manager: %w", err)
@@ -82,4 +74,16 @@ func Run(cfg *config.Config) error {
 	}
 
 	return nil
+}
+
+func cacheOptions(cfg *config.Config) cache.Options {
+	var defaultNamespaces map[string]cache.Config
+	if cfg.WatchNamespace != "" {
+		defaultNamespaces = map[string]cache.Config{cfg.WatchNamespace: {}}
+	}
+	return cache.Options{
+		SyncPeriod:        cfg.ResyncPeriod,
+		DefaultNamespaces: defaultNamespaces,
+		DefaultTransform:  cache.TransformStripManagedFields(),
+	}
 }
