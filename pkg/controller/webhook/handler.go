@@ -141,6 +141,13 @@ func (h *Handler) wait(ctx context.Context, log logr.Logger, candidate *services
 	}
 }
 
+// the warm-up renders into the same directory as the requests, so it waits for its turn here
+func (h *Handler) Check(ctx context.Context, candidate *services.Candidate, onlyIfUsed bool) (*services.CheckResult, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.Checker.Check(ctx, candidate, onlyIfUsed)
+}
+
 func (h *Handler) validate(ctx context.Context, candidate *services.Candidate) outcome {
 	watch, err := h.Checker.Watched(ctx, candidate)
 	if err != nil {
