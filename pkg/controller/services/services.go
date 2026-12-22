@@ -167,6 +167,7 @@ func buildInstanceOptions(ctx context.Context, cfg *config.Config, ipMode hatype
 		HAProxyMapsDir:    cfg.DefaultDirMaps,
 		IsMasterWorker:    cfg.MasterWorker,
 		IsExternal:        cfg.MasterSocket != "",
+		IsWebhook:         cfg.Mode == config.ModeWebhook,
 		ConnectionTimeout: cfg.ConnectionTimeout,
 		GracePeriod:       cfg.HAProxyGracePeriod,
 		MasterSocket:      masterSocket,

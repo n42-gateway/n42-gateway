@@ -19,20 +19,29 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/go-logr/logr"
 	"github.com/go-logr/logr/funcr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	api "k8s.io/api/core/v1"
 	networking "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/n42-gateway/n42-gateway/pkg/controller/config"
+	"github.com/n42-gateway/n42-gateway/pkg/haproxy"
+	"github.com/n42-gateway/n42-gateway/pkg/types"
 )
 
 const (
@@ -541,6 +550,13 @@ func TestWatchedCannotWrite(t *testing.T) {
 	assert.Empty(t, stored.Items)
 }
 
+func TestBuildInstanceOptionsIsWebhook(t *testing.T) {
+	for mode, exp := range map[string]bool{config.ModeController: false, config.ModeWebhook: true} {
+		opt := buildInstanceOptions(context.Background(), &config.Config{Mode: mode}, "", nil, nil, nil, nil)
+		assert.Equal(t, exp, opt.IsWebhook, mode)
+	}
+}
+
 func TestWatchedDoesNotRepeatCacheMessages(t *testing.T) {
 	var logged []string
 	log := funcr.New(func(_, args string) { logged = append(logged, args) }, funcr.Options{})
@@ -553,4 +569,275 @@ func TestWatchedDoesNotRepeatCacheMessages(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, NotWatched, res)
 	assert.Empty(t, logged)
+}
+
+func newTestChecker(t *testing.T, check haproxy.CheckFunc, objs ...client.Object) *ConfigChecker {
+	t.Helper()
+	// with a local prefix the instance reads the templates from rootfs in the working directory
+	t.Chdir("../../..")
+	prefix := t.TempDir()
+	scheme := testScheme()
+	cfg := &config.Config{
+		Mode:              config.ModeWebhook,
+		Scheme:            scheme,
+		ControllerName:    testController,
+		IngressClass:      "n42",
+		WatchIngress:      true,
+		AnnPrefix:         []string{"n42-gateway.github.io"},
+		HasIPv4:           true,
+		MaxOldConfigFiles: 2,
+		LocalFSPrefix:     prefix,
+		DefaultDirCerts:   prefix + "/var/lib/haproxy/crt",
+		DefaultDirCACerts: prefix + "/var/lib/haproxy/cacerts",
+		DefaultDirMaps:    prefix + "/etc/haproxy/maps",
+		DefaultDirVarRun:  prefix + "/var/run/haproxy",
+	}
+	for _, dir := range []string{cfg.DefaultDirCerts, cfg.DefaultDirCACerts, cfg.DefaultDirMaps, prefix + "/etc/haproxy/errorfiles", prefix + "/etc/haproxy/lua"} {
+		require.NoError(t, os.MkdirAll(dir, 0755))
+	}
+	class := &networking.IngressClass{ObjectMeta: metav1.ObjectMeta{Name: "n42"}, Spec: networking.IngressClassSpec{Controller: testController}}
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(class).WithObjects(objs...).Build()
+	cc, err := NewConfigChecker(context.Background(), cfg, cli, check)
+	require.NoError(t, err)
+	return cc
+}
+
+func TestNewConfigCheckerOnlyInWebhookMode(t *testing.T) {
+	for _, mode := range []string{config.ModeController, config.ModeWebhookChecker} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			cfg := &config.Config{Mode: mode, DefaultDirCerts: dir, DefaultDirCACerts: dir}
+
+			_, err := NewConfigChecker(context.Background(), cfg, nil, nil)
+
+			assert.EqualError(t, err, "the config checker runs only in webhook mode")
+			files, err := os.ReadDir(dir)
+			require.NoError(t, err)
+			assert.Empty(t, files)
+		})
+	}
+}
+
+func appService() *api.Service {
+	return &api.Service{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "app"},
+		Spec:       api.ServiceSpec{Ports: []api.ServicePort{{Port: 8080, TargetPort: intstr.FromInt32(8080)}}},
+	}
+}
+
+func appIngress() *networking.Ingress {
+	ing := ingressOfClass("n42")
+	pathType := networking.PathTypePrefix
+	ing.Spec.Rules = []networking.IngressRule{{
+		Host: "app.local",
+		IngressRuleValue: networking.IngressRuleValue{HTTP: &networking.HTTPIngressRuleValue{Paths: []networking.HTTPIngressPath{{
+			Path:     "/",
+			PathType: &pathType,
+			Backend: networking.IngressBackend{Service: &networking.IngressServiceBackend{
+				Name: "app",
+				Port: networking.ServiceBackendPort{Number: 8080},
+			}},
+		}}}},
+	}}
+	return ing
+}
+
+func globalConfigMap(namespace string) *api.ConfigMap {
+	return &api.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "global"},
+		Data:       map[string]string{"timeout-client": "42s"},
+	}
+}
+
+const globalConfigMapRendered = `timeout client\s+42s\n`
+
+func renderedConfig(t *testing.T, cc *ConfigChecker) string {
+	t.Helper()
+	rendered, err := os.ReadFile(filepath.Join(cc.cfg.LocalFSPrefix, "etc/haproxy/haproxy.cfg"))
+	require.NoError(t, err)
+	return string(rendered)
+}
+
+func validConfig(context.Context, string) error {
+	return nil
+}
+
+func TestCheckRendersCandidate(t *testing.T) {
+	ing := appIngress()
+	ing.Annotations = map[string]string{"n42-gateway.github.io/config-backend": "bogus-keyword 1"}
+	var cfgDir string
+	cc := newTestChecker(t, func(_ context.Context, dir string) error {
+		cfgDir = dir
+		return &haproxy.ConfigCheckError{Output: "[ALERT] bad"}
+	}, appService())
+	candidate := &Candidate{GroupKind: gkIngress, Namespace: "default", Name: "app", Object: jsonOf(t, ing)}
+
+	res, err := cc.Check(context.Background(), candidate, true)
+
+	require.NoError(t, err)
+	assert.True(t, res.Used)
+	require.NotNil(t, res.Invalid)
+	assert.Equal(t, "[ALERT] bad", res.Invalid.Output)
+	assert.Equal(t, cc.cfg.LocalFSPrefix+"/etc/haproxy", cfgDir)
+	assert.Contains(t, renderedConfig(t, cc), "bogus-keyword 1")
+	assert.Equal(t, []string{"Ingress default/app"}, res.Sources("default_app_8080"))
+
+	// a new instance per check would never remove the files that an earlier one rotated
+	_, err = cc.Check(context.Background(), candidate, true)
+	require.NoError(t, err)
+	rotated, err := filepath.Glob(filepath.Join(cfgDir, "haproxy.cfg.*"))
+	require.NoError(t, err)
+	assert.Empty(t, rotated)
+}
+
+func TestCheckSkipsUnusedCandidate(t *testing.T) {
+	calls := 0
+	cc := newTestChecker(t, func(context.Context, string) error {
+		calls++
+		return nil
+	})
+	candidate := &Candidate{GroupKind: schema.GroupKind{Kind: "Secret"}, Namespace: "default", Name: "unused", Object: []byte(`{}`)}
+
+	res, err := cc.Check(context.Background(), candidate, true)
+	require.NoError(t, err)
+	assert.False(t, res.Used)
+	assert.Nil(t, res.Invalid)
+	assert.Zero(t, calls)
+
+	res, err = cc.Check(context.Background(), candidate, false)
+	require.NoError(t, err)
+	assert.False(t, res.Used)
+	assert.Nil(t, res.Invalid)
+	assert.Equal(t, 1, calls)
+}
+
+func TestCheckNilCandidateChecksStoredObjects(t *testing.T) {
+	calls := 0
+	cc := newTestChecker(t, func(context.Context, string) error {
+		calls++
+		return nil
+	}, appService(), appIngress())
+
+	res, err := cc.Check(context.Background(), nil, false)
+
+	require.NoError(t, err)
+	assert.False(t, res.Used)
+	assert.Nil(t, res.Invalid)
+	assert.Equal(t, 1, calls)
+	assert.Equal(t, []string{"Ingress default/app"}, res.Sources("default_app_8080"))
+}
+
+func TestCheckUsesGlobalConfigMapCandidate(t *testing.T) {
+	cc := newTestChecker(t, validConfig)
+	cc.cfg.ConfigMapName = "default/global"
+	candidate := &Candidate{GroupKind: gkConfigMap, Namespace: "default", Name: "global", Object: jsonOf(t, globalConfigMap("default"))}
+
+	res, err := cc.Check(context.Background(), candidate, true)
+
+	require.NoError(t, err)
+	assert.True(t, res.Used)
+	assert.Nil(t, res.Invalid)
+	assert.Regexp(t, globalConfigMapRendered, renderedConfig(t, cc))
+}
+
+// the cache of a manager with one namespace fails a read from another one, and not with a not found error
+type namespaceCacheClient struct {
+	client.Client
+	namespace string
+}
+
+func (c namespaceCacheClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if key.Namespace != "" && key.Namespace != c.namespace {
+		return fmt.Errorf("unable to get: %s because of unknown namespace for the cache", key)
+	}
+	return c.Client.Get(ctx, key, obj, opts...)
+}
+
+func TestCheckGlobalConfigMap(t *testing.T) {
+	testCases := map[string]struct {
+		configMapName string
+		expRead       bool
+		expErr        string
+	}{
+		"inside the watched namespace": {
+			configMapName: "team/global",
+			expRead:       true,
+		},
+		"outside the watched namespace": {
+			configMapName: "other/global",
+		},
+		"missing": {
+			configMapName: "team/missing",
+		},
+		"malformed name": {
+			configMapName: "team/global/extra",
+			expErr:        "error reading ConfigMap team/global/extra: ",
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			cc := newTestChecker(t, validConfig, globalConfigMap("team"), globalConfigMap("other"))
+			cc.cfg.WatchNamespace = "team"
+			cc.cfg.ConfigMapName = test.configMapName
+			cc.client = namespaceCacheClient{Client: cc.client, namespace: "team"}
+
+			_, err := cc.Check(context.Background(), nil, false)
+
+			if test.expErr != "" {
+				assert.ErrorContains(t, err, test.expErr)
+				return
+			}
+			require.NoError(t, err)
+			if test.expRead {
+				assert.Regexp(t, globalConfigMapRendered, renderedConfig(t, cc))
+			} else {
+				assert.NotRegexp(t, globalConfigMapRendered, renderedConfig(t, cc))
+			}
+		})
+	}
+}
+
+func TestCheckReturnsOtherCheckErrors(t *testing.T) {
+	errCheck := errors.New("haproxy did not run")
+	cc := newTestChecker(t, func(context.Context, string) error {
+		return errCheck
+	})
+
+	res, err := cc.Check(context.Background(), nil, false)
+
+	assert.ErrorIs(t, err, errCheck)
+	assert.Nil(t, res)
+}
+
+func TestCheckDoesNotRepeatCacheMessages(t *testing.T) {
+	var logged []string
+	log := funcr.New(func(_, args string) { logged = append(logged, args) }, funcr.Options{})
+	cc := newTestChecker(t, validConfig, ingressOfClass("n42"))
+	cc.cfg.DisableIngressClassAPI = true
+	cc.log = log
+
+	_, err := cc.Check(logr.NewContext(context.Background(), log), nil, false)
+
+	require.NoError(t, err)
+	assert.Empty(t, logged)
+}
+
+func TestQuietLogger(t *testing.T) {
+	var logged []string
+	var log types.Logger = quietLogger{log: funcr.New(func(_, args string) { logged = append(logged, args) }, funcr.Options{Verbosity: 1})}
+
+	log.InfoV(1, "info v")
+	log.Info("info")
+	log.Warn("warn")
+	log.Error("%d%% of the errors", 100)
+	log.Error("100% of the errors")
+	log.Fatal("%d%% of the fatals", 100)
+	log.Fatal("100% of the fatals")
+
+	assert.Equal(t, []string{
+		`"level"=1 "msg"="100% of the errors"`,
+		`"level"=1 "msg"="100% of the errors"`,
+		`"msg"="100% of the fatals" "error"=null`,
+		`"msg"="100% of the fatals" "error"=null`,
+	}, logged)
 }
