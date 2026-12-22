@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
+	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	networking "k8s.io/api/networking/v1"
@@ -129,11 +130,12 @@ func NewFramework(ctx context.Context, t *testing.T, o ...options.Framework) *fr
 }
 
 type framework struct {
-	scheme      *runtime.Scheme
-	config      *rest.Config
-	cli         client.WithWatch
-	admSock     socket.HAProxySocket
-	optOverride options.OptOverrideCallback
+	scheme        *runtime.Scheme
+	config        *rest.Config
+	cli           client.WithWatch
+	admSock       socket.HAProxySocket
+	optOverride   options.OptOverrideCallback
+	webhookConfig *admissionregistrationv1.ValidatingWebhookConfiguration
 }
 
 // HAProxy version 3.4-dev5-028940725 2026/02/19 - https://haproxy.org/
@@ -185,12 +187,8 @@ func startApiserver(t *testing.T, crdPaths []string) *rest.Config {
 	return config
 }
 
-func (f *framework) StartController(ctx context.Context, t *testing.T) {
-	t.Log("starting controller")
-
-	err := os.RemoveAll(LocalFSPrefix)
-	require.NoError(t, err)
-	err = os.MkdirAll(LocalFSPrefix+"/etc/haproxy/lua/", 0755)
+func copyLuaScripts(t *testing.T, prefix string) {
+	err := os.MkdirAll(prefix+"/etc/haproxy/lua/", 0755)
 	require.NoError(t, err)
 	luadir, err := os.ReadDir("rootfs/etc/lua/")
 	require.NoError(t, err)
@@ -201,13 +199,23 @@ func (f *framework) StartController(ctx context.Context, t *testing.T) {
 		f1, err := os.Open(filepath.Join("rootfs/etc/lua", d.Name()))
 		require.NoError(t, err)
 		f2, err := os.OpenFile(
-			filepath.Join(LocalFSPrefix+"/etc/haproxy/lua", d.Name()),
+			filepath.Join(prefix+"/etc/haproxy/lua", d.Name()),
 			os.O_WRONLY|os.O_CREATE|os.O_TRUNC,
 			0644)
 		require.NoError(t, err)
 		_, err = io.Copy(f2, f1)
 		require.NoError(t, err)
+		_ = f1.Close()
+		_ = f2.Close()
 	}
+}
+
+func (f *framework) StartController(ctx context.Context, t *testing.T) {
+	t.Log("starting controller")
+
+	err := os.RemoveAll(LocalFSPrefix)
+	require.NoError(t, err)
+	copyLuaScripts(t, LocalFSPrefix)
 
 	global := corev1.ConfigMap{}
 	global.Namespace = GlobalConfigMap.Namespace
