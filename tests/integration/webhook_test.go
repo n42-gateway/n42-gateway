@@ -105,7 +105,7 @@ func testWebhook(t *testing.T, masterSocket bool) {
 		gc := f.CreateGatewayClassV1(ctx, t)
 		gw := f.CreateGatewayV1(ctx, t, gc)
 		routeSvc := f.CreateService(ctx, t, httpServerPort)
-		_, _ = f.CreateHTTPRouteV1(ctx, t, gw, routeSvc)
+		route, _ := f.CreateHTTPRouteV1(ctx, t, gw, routeSvc)
 		err := cli.Get(ctx, client.ObjectKeyFromObject(routeSvc), routeSvc)
 		require.NoError(t, err)
 		if routeSvc.Annotations == nil {
@@ -118,7 +118,9 @@ func testWebhook(t *testing.T, masterSocket bool) {
 		err = cli.Update(ctx, routeSvc)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "N42 Gateway rejected Service default/"+routeSvc.Name)
-		assert.Contains(t, err.Error(), "bogus-keyword")
+		assert.Contains(t, err.Error(), "(from HTTPRoute default/"+route.Name+", Service default/"+routeSvc.Name+"):")
+		assert.Contains(t, err.Error(), "line: bogus-keyword 1")
+		assert.Contains(t, err.Error(), "Nothing was changed.")
 	})
 
 	t.Run("delete that breaks another object is denied", func(t *testing.T) {
@@ -184,5 +186,37 @@ func testWebhook(t *testing.T, masterSocket bool) {
 		delete(stored.Annotations, framework.AnnotationPrefix+"config-backend")
 		err = cli.Update(ctx, stored)
 		require.NoError(t, err)
+
+		// it stores an invalid object too, so it must run last
+		t.Run("stored invalid service of an HTTPRoute is named in the message", func(t *testing.T) {
+			gc := f.CreateGatewayClassV1(ctx, t)
+			gw := f.CreateGatewayV1(ctx, t, gc)
+			routeSvc := f.CreateService(ctx, t, httpServerPort)
+			route, _ := f.CreateHTTPRouteV1(ctx, t, gw, routeSvc)
+			f.DisableWebhook(ctx, t)
+			err := cli.Get(ctx, client.ObjectKeyFromObject(routeSvc), routeSvc)
+			require.NoError(t, err)
+			if routeSvc.Annotations == nil {
+				routeSvc.Annotations = map[string]string{}
+			}
+			routeSvc.Annotations[framework.AnnotationPrefix+"config-backend"] = "stored-bogus-keyword 1"
+			err = cli.Update(ctx, routeSvc)
+			require.NoError(t, err)
+			f.EnableWebhook(ctx, t)
+
+			sources := "HTTPRoute default/" + route.Name + ", Service default/" + routeSvc.Name
+			// the webhook cache can lag, and the controller can update the Ingress
+			require.EventuallyWithT(t, func(collect *assert.CollectT) {
+				if !assert.NoError(collect, cli.Get(ctx, client.ObjectKeyFromObject(other), other)) {
+					return
+				}
+				other.Annotations[framework.AnnotationPrefix+"timeout-server"] = "32s"
+				err = cli.Update(ctx, other, client.DryRunAll)
+				assert.ErrorContains(collect, err, sources)
+			}, framework.CommonTimeout, framework.WebhookPollInterval)
+			assert.Contains(t, err.Error(), "N42 Gateway rejected Ingress default/"+other.Name)
+			assert.Contains(t, err.Error(), "This error comes from "+sources+", not from Ingress default/"+other.Name+".")
+			assert.NotContains(t, err.Error(), "line:")
+		})
 	})
 }
