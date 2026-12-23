@@ -710,9 +710,11 @@ The default behavior is to allow all source IPs if neither the allow list nor th
 deny list are declared. The lists support IPv4 and IPv6.
 
 This is a path scoped configuration: distinct paths in the same hostname can have
-distinct configurations. However this doesn't happen if the backend has
-[ssl-passthrough](#ssl-passthrough), which uses HAProxy's TCP mode, in this case
-the allow and deny lists act as a backend scoped config.
+distinct configurations. However this doesn't happen if the backend is used by
+[ssl-passthrough](#ssl-passthrough) or by a [TCP service](#tcp-services), which use
+HAProxy's TCP mode, in this case the allow and deny lists act as a backend scoped
+config: ingress resources using the same service and port, like two `ssl-passthrough`
+hostnames, share the same lists. Configure a distinct service if they need their own.
 
 Since v0.12 IPs or CIDRs can be prefixed with `!`, which means an exception to the
 rule, so an allow list with `"10.0.0.0/8,!10.100.0.0/16"` will allow only IPs from
@@ -2921,6 +2923,8 @@ configured to SSL offload on HAProxy.
 * `ssl-passthrough`: Enable SSL passthrough if defined as `true`. The backend is then expected to SSL offload the incoming traffic. The default value is `false`, which means HAProxy should do the SSL handshake.
 * `ssl-passthrough-http-port`: Optional HTTP port number of the ssl-passthrough backend. If defined, connections to the HAProxy's HTTP port, defaults to `80`, is sent to the configured port number of the backend, which expects to speak plain HTTP. If not defined, connections to the HTTP port will redirect the client to HTTPS. Note that this configuration only applies to the root path, since any non root path under ssl-passthrough configuration is already configured under the plain HTTP frontend.
 
+> [!NB] Ingress resources using the same service and port share the same HAProxy backend, and the whole backend uses TCP mode if at least one of them is an `ssl-passthrough` or a [TCP service](#tcp-services). HAProxy cannot send HTTP requests to a TCP mode backend, so the HTTP ones will fail. N42 Gateway logs a warning in this case, configure a distinct service for each mode.
+
 Hostnames configured as `ssl-passthrough` configures HAProxy in the following way:
 
 * Requests to the HTTPS port, defaults to `443`, will be sent to the backend and port number configured in the root `/` path of the domain. Such port must speak TLS and will make the TLS handshake with the client. There is no path inspection, so only one backend is supported.
@@ -3055,6 +3059,8 @@ Due to the limited data that can be inspected on TCP requests, a limited number 
 * Regarding `Host` scoped configuration keys:
   * on v0.13, all `Host` scoped configuration keys are unsupported
   * on v0.14, [auth-tls](#auth-tls) are supported
+
+A service and port used by a TCP service should not be used by HTTP ingress resources as well, see the note in [SSL passthrough](#ssl-passthrough).
 
 TLS configuration is also applied to the TCP service if configured, making HAProxy to ssl offload requests on that port. Default certificate can be used by leaving `.spec.tls[].secretName` empty. Up to `v0.14.7`, a single certificate can be configured for all incoming requests. Since `v0.14.8`, distinct TLS hosts sections can configure distinct certificates for the TLS handshake, chosen based on the provided TLS SNI extension. The first declared secret act as the default certificate if an incoming SNI does not match any host entry. Distinct TLS related configurations, via annotations, can be applied to distinct secrets by splitting the TCP service configuration into distinct ingress resources.
 

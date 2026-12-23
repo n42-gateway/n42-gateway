@@ -731,6 +731,20 @@ func (c *converter) syncConfig() {
 	c.frontendPorts.SyncFrontends(c.haproxy.Frontends())
 	usedAuthBackends := c.haproxy.Backends().BuildUsedAuthBackends()
 	c.haproxy.Frontends().AuthProxy.RemoveAuthBackendExcept(usedAuthBackends)
+	for backend := range c.backendAnnotations {
+		if backend.ModeTCP && c.usedInHTTPMode(backend) {
+			c.logger.Warn("backend '%s' is used in both TCP and HTTP modes, HTTP requests to it will fail: configure a distinct service for each mode", backend.ID)
+		}
+	}
+}
+
+// usedInHTTPMode returns true if any HTTP proxy sends requests to the backend: from
+// its paths, except the ssl-passthrough ones, or as the default backend.
+func (c *converter) usedInHTTPMode(backend *hatypes.Backend) bool {
+	return backend == c.haproxy.Backends().DefaultBackend ||
+		slices.ContainsFunc(backend.Paths, func(path *hatypes.Path) bool {
+			return !path.Host.SSLPassthrough
+		})
 }
 
 func (c *converter) readPathType(path networking.HTTPIngressPath, ann string) hatypes.MatchType {
