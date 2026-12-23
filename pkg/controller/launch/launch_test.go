@@ -17,12 +17,16 @@ limitations under the License.
 package launch
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"k8s.io/client-go/rest"
+	crwebhook "sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	"github.com/n42-gateway/n42-gateway/pkg/controller/config"
 	"github.com/n42-gateway/n42-gateway/pkg/controller/webhook"
@@ -71,6 +75,11 @@ func TestRunWebhookInvalidAddr(t *testing.T) {
 	}
 }
 
+func TestRunWebhookCertSecretWithoutNamespace(t *testing.T) {
+	err := RunWebhook(&config.Config{Mode: config.ModeWebhook, WebhookAddr: ":8443", WebhookCertSecret: "webhook-tls"})
+	assert.EqualError(t, err, "POD_NAMESPACE envvar should be configured when --webhook-cert-secret is set")
+}
+
 func TestRunWebhookOldServer(t *testing.T) {
 	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -79,4 +88,44 @@ func TestRunWebhookOldServer(t *testing.T) {
 	t.Cleanup(apiServer.Close)
 	err := RunWebhook(&config.Config{Mode: config.ModeWebhook, WebhookAddr: ":8443", KubeConfig: &rest.Config{Host: apiServer.URL}})
 	assert.ErrorIs(t, err, webhook.ErrServerTooOld)
+}
+
+type startedServer struct {
+	crwebhook.Server
+	started chan struct{}
+}
+
+func (s *startedServer) Start(context.Context) error {
+	close(s.started)
+	return errors.New("server stopped")
+}
+
+func TestCertWaitServerStartsAfterTheCertificate(t *testing.T) {
+	inner := &startedServer{started: make(chan struct{})}
+	ready := make(chan struct{})
+	server := &certWaitServer{Server: inner, ready: ready}
+	done := make(chan error, 1)
+	go func() { done <- server.Start(context.Background()) }()
+
+	select {
+	case <-inner.started:
+		t.Fatal("the server started before its certificate was ready")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(ready)
+	assert.EqualError(t, <-done, "server stopped")
+}
+
+func TestCertWaitServerStopsWithoutACertificate(t *testing.T) {
+	inner := &startedServer{started: make(chan struct{})}
+	server := &certWaitServer{Server: inner, ready: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	assert.NoError(t, server.Start(ctx))
+	select {
+	case <-inner.started:
+		t.Fatal("the server started without a certificate")
+	default:
+	}
 }
