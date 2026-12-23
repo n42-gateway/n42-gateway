@@ -48,9 +48,10 @@ func TestRulesLeaveOutBackendAddresses(t *testing.T) {
 
 func TestMatchConditions(t *testing.T) {
 	testCases := map[string]struct {
-		serviceAccount string
-		expNames       []string
-		expLast        string
+		serviceAccount  string
+		ownSecretPrefix string
+		expNames        []string
+		expLast         string
 	}{
 		"no controller service account": {
 			expNames: []string{"config-change", "not-helm-or-token-secret"},
@@ -60,10 +61,31 @@ func TestMatchConditions(t *testing.T) {
 			expNames:       []string{"config-change", "not-helm-or-token-secret", "not-the-controller"},
 			expLast:        "request.userInfo.username != 'system:serviceaccount:ingress:n42-gateway'",
 		},
+		"own secret prefix": {
+			ownSecretPrefix: "ingress/n42-gateway-webhook-",
+			expNames:        []string{"config-change", "not-helm-or-token-secret", "not-own-certificate"},
+			// the Helm chart copies this expression character for character
+			expLast: "request.kind.kind != 'Secret' || request.namespace != 'ingress' || !request.?name.orValue('').startsWith('n42-gateway-webhook-')",
+		},
+		"controller service account and own secret prefix": {
+			serviceAccount:  "ingress:n42-gateway",
+			ownSecretPrefix: "ingress/n42-gateway-webhook-",
+			expNames:        []string{"config-change", "not-helm-or-token-secret", "not-the-controller", "not-own-certificate"},
+			expLast:         "request.kind.kind != 'Secret' || request.namespace != 'ingress' || !request.?name.orValue('').startsWith('n42-gateway-webhook-')",
+		},
+		// an empty prefix would match every name, also the empty name of a collection request
+		"own secret prefix with an empty prefix part": {
+			ownSecretPrefix: "ingress/",
+			expNames:        []string{"config-change", "not-helm-or-token-secret"},
+		},
+		"own secret prefix without a separator": {
+			ownSecretPrefix: "n42-gateway-webhook-",
+			expNames:        []string{"config-change", "not-helm-or-token-secret"},
+		},
 	}
 	for name, test := range testCases {
 		t.Run(name, func(t *testing.T) {
-			conditions := MatchConditions(test.serviceAccount)
+			conditions := MatchConditions(test.serviceAccount, test.ownSecretPrefix)
 			var names []string
 			for _, condition := range conditions {
 				names = append(names, condition.Name)
@@ -78,14 +100,14 @@ func TestMatchConditions(t *testing.T) {
 
 func TestNewValidatingWebhookConfiguration(t *testing.T) {
 	clientConfig := admissionregistrationv1.WebhookClientConfig{URL: ptr.To("https://127.0.0.1:8443" + WebhookPath)}
-	vwc := NewValidatingWebhookConfiguration("n42-gateway", clientConfig, admissionregistrationv1.Fail, 5, "ingress:n42-gateway")
+	vwc := NewValidatingWebhookConfiguration("n42-gateway", clientConfig, admissionregistrationv1.Fail, 5, "ingress:n42-gateway", "ingress/n42-gateway-webhook-")
 	assert.Equal(t, "n42-gateway", vwc.Name)
 	require.Len(t, vwc.Webhooks, 1)
 	wh := vwc.Webhooks[0]
 	assert.Equal(t, "validate.n42-gateway.github.io", wh.Name)
 	assert.Equal(t, clientConfig, wh.ClientConfig)
 	assert.Equal(t, Rules(), wh.Rules)
-	assert.Equal(t, MatchConditions("ingress:n42-gateway"), wh.MatchConditions)
+	assert.Equal(t, MatchConditions("ingress:n42-gateway", "ingress/n42-gateway-webhook-"), wh.MatchConditions)
 	assert.Equal(t, ptr.To(admissionregistrationv1.Fail), wh.FailurePolicy)
 	assert.Equal(t, ptr.To(int32(5)), wh.TimeoutSeconds)
 	assert.Equal(t, ptr.To(admissionregistrationv1.SideEffectClassNone), wh.SideEffects)

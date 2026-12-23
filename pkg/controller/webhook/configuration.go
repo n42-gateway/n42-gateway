@@ -19,6 +19,7 @@ package webhook
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -72,7 +73,7 @@ func Rules() []admissionregistrationv1.RuleWithOperations {
 	}
 }
 
-func MatchConditions(controllerServiceAccount string) []admissionregistrationv1.MatchCondition {
+func MatchConditions(controllerServiceAccount, ownSecretPrefix string) []admissionregistrationv1.MatchCondition {
 	// the API server drops requests that cannot change the configuration, so they cost no check
 	conditions := []admissionregistrationv1.MatchCondition{
 		{
@@ -99,18 +100,27 @@ func MatchConditions(controllerServiceAccount string) []admissionregistrationv1.
 			Expression: "request.userInfo.username != 'system:serviceaccount:" + controllerServiceAccount + "'",
 		})
 	}
+	// an empty prefix would also skip a delete of a collection, which has no name
+	if namespace, prefix, _ := strings.Cut(ownSecretPrefix, "/"); prefix != "" {
+		// availability: the webhook cannot serve without its certificate secrets, so a check would block their creation and renewal
+		conditions = append(conditions, admissionregistrationv1.MatchCondition{
+			Name: "not-own-certificate",
+			// a delete of a collection has no request.name, and a plain read of it would fail the request
+			Expression: "request.kind.kind != 'Secret' || request.namespace != '" + namespace + "' || !request.?name.orValue('').startsWith('" + prefix + "')",
+		})
+	}
 	return conditions
 }
 
 // the integration tests create this one; an installed webhook gets its configuration from the Helm chart
-func NewValidatingWebhookConfiguration(name string, clientConfig admissionregistrationv1.WebhookClientConfig, failurePolicy admissionregistrationv1.FailurePolicyType, timeoutSeconds int32, controllerServiceAccount string) *admissionregistrationv1.ValidatingWebhookConfiguration {
+func NewValidatingWebhookConfiguration(name string, clientConfig admissionregistrationv1.WebhookClientConfig, failurePolicy admissionregistrationv1.FailurePolicyType, timeoutSeconds int32, controllerServiceAccount, ownSecretPrefix string) *admissionregistrationv1.ValidatingWebhookConfiguration {
 	return &admissionregistrationv1.ValidatingWebhookConfiguration{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
 		Webhooks: []admissionregistrationv1.ValidatingWebhook{{
 			Name:                    WebhookName,
 			ClientConfig:            clientConfig,
 			Rules:                   Rules(),
-			MatchConditions:         MatchConditions(controllerServiceAccount),
+			MatchConditions:         MatchConditions(controllerServiceAccount, ownSecretPrefix),
 			FailurePolicy:           ptr.To(failurePolicy),
 			MatchPolicy:             ptr.To(admissionregistrationv1.Equivalent),
 			SideEffects:             ptr.To(admissionregistrationv1.SideEffectClassNone),
