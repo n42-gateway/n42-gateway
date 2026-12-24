@@ -650,6 +650,99 @@ func TestSyncHTTPRouteFilterCORSListeners(t *testing.T) {
 	}
 }
 
+func TestSyncHTTPRouteFilterRequestRedirectPort(t *testing.T) {
+	hostname := ptr.To(gatewayv1.PreciseHostname("other.local"))
+	testCases := map[string]struct {
+		listeners  string
+		listeners2 string
+		redirect   gatewayv1.HTTPRequestRedirectFilter
+		expected   []*hatypes.BackendRedirectPort
+	}{
+		"http default port": {
+			listeners: "l1:80",
+			redirect:  gatewayv1.HTTPRequestRedirectFilter{Hostname: hostname},
+			expected:  []*hatypes.BackendRedirectPort{{}},
+		},
+		"https default port": {
+			listeners: "l1:443",
+			redirect:  gatewayv1.HTTPRequestRedirectFilter{Hostname: hostname},
+			expected:  []*hatypes.BackendRedirectPort{{}},
+		},
+		"custom port": {
+			listeners: "l1:8080",
+			redirect:  gatewayv1.HTTPRequestRedirectFilter{Hostname: hostname},
+			expected:  []*hatypes.BackendRedirectPort{{Port: 8080}},
+		},
+		"custom port without hostname": {
+			listeners: "l1:8080",
+			redirect:  gatewayv1.HTTPRequestRedirectFilter{StatusCode: ptr.To(301)},
+			expected:  []*hatypes.BackendRedirectPort{{Port: 8080}},
+		},
+		"two listeners": {
+			listeners: "l1:8080,l2:8081",
+			redirect:  gatewayv1.HTTPRequestRedirectFilter{Hostname: hostname},
+			expected: []*hatypes.BackendRedirectPort{
+				{Port: 8080, Frontends: []string{"_front_http"}},
+				{Port: 8081, Frontends: []string{"_front_http_8081"}},
+			},
+		},
+		"two gateways": {
+			listeners:  "l1:8080",
+			listeners2: "l1:8081",
+			redirect:   gatewayv1.HTTPRequestRedirectFilter{Hostname: hostname},
+			expected: []*hatypes.BackendRedirectPort{
+				{Port: 8080, Frontends: []string{"_front_http"}},
+				{Port: 8081, Frontends: []string{"_front_http_8081"}},
+			},
+		},
+		"default and custom ports": {
+			listeners: "l1:80,l2:443,l3:8080",
+			redirect:  gatewayv1.HTTPRequestRedirectFilter{Hostname: hostname},
+			expected: []*hatypes.BackendRedirectPort{
+				{Frontends: []string{"_front_http", "_front_https"}},
+				{Port: 8080, Frontends: []string{"_front_http_8080"}},
+			},
+		},
+		"scheme": {
+			listeners: "l1:80,l2:8080",
+			redirect:  gatewayv1.HTTPRequestRedirectFilter{Scheme: ptr.To("https")},
+			expected:  []*hatypes.BackendRedirectPort{{}},
+		},
+		"port": {
+			listeners: "l1:80,l2:8080",
+			redirect:  gatewayv1.HTTPRequestRedirectFilter{Port: ptr.To[gatewayv1.PortNumber](9000)},
+			expected:  []*hatypes.BackendRedirectPort{{Port: 9000}},
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			_ = c.createGatewayClass("haproxy")
+			c.createSecret1("default/crt")
+			c.createGateway2("default/web", test.listeners, "crt")
+			r := c.createHTTPRoute1("default/web", "web", "echoserver:8080")
+			if test.listeners2 != "" {
+				c.createGateway2("default/web2", test.listeners2, "crt")
+				r.Spec.ParentRefs = append(r.Spec.ParentRefs, gatewayv1.ParentReference{Name: "web2"})
+			}
+			r.Spec.Rules[0].BackendRefs = nil
+			r.Spec.Rules[0].Filters = []gatewayv1.HTTPRouteFilter{{
+				Type:            gatewayv1.HTTPRouteFilterRequestRedirect,
+				RequestRedirect: &test.redirect,
+			}}
+
+			conv := c.createConverter()
+			_ = conv.Sync(true)
+
+			backend := c.hconfig.Backends().FindBackend("default", "web", "_rule0")
+			if !assert.NotNil(t, backend) {
+				return
+			}
+			assert.Equal(t, test.expected, backend.RedirectPorts())
+		})
+	}
+}
+
 func TestSyncTCPRouteServiceAnnotations(t *testing.T) {
 	testCases := map[string]struct {
 		listeners  string

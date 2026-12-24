@@ -548,7 +548,11 @@ backend {{ $backend.ID }}
 
 {{- with $backend.Redirect }}
 {{- if or .Scheme .Hostname .Path .Port .Code }}
-    http-request redirect location {{ with .Scheme }}{{ . }}:{{ end }}//{{ with .Hostname }}{{ . }}{{ else }}%[var(req.host)]{{ end }}{{ with .Port }}:{{ . }}{{ end }}{{ with .Path }}{{ . }}{{ else }}%[pathq]{{ end }} code {{ with .Code }}{{ . }}{{ else }}302{{ end }}
+{{- $redirect := . }}
+{{- range $redirPort := $backend.RedirectPorts }}
+    http-request redirect location {{ with $redirect.Scheme }}{{ . }}:{{ end }}//{{ with $redirect.Hostname }}{{ . }}{{ else }}%[var(req.host)]{{ end }}{{ with $redirPort.Port }}:{{ . }}{{ end }}{{ with $redirect.Path }}{{ . }}{{ else }}%[pathq]{{ end }} code {{ with $redirect.Code }}{{ . }}{{ else }}302{{ end }}
+        {{- with $redirPort.Frontends }} if { fe_name {{ join " " . }} }{{ end }}
+{{- end }}
 {{- end }}
 {{- end }}
 
