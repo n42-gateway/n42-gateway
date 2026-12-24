@@ -2682,7 +2682,98 @@ rootredirect: /login
 	c.logger.CompareLogging(`
 WARN skipping http port config of ssl-passthrough on Ingress 'default/echo2': port not found: '9000'
 WARN skipping redeclared ssl-passthrough root path on Ingress 'default/echo2a'
+WARN backend 'default_echo_8443' is used in both TCP and HTTP modes, HTTP requests to it will fail: configure a distinct service for each mode
 `)
+}
+
+func TestSyncSharedBackendMode(t *testing.T) {
+	const passthrough = "ingress.kubernetes.io/ssl-passthrough=true"
+	const tcpService = "ingress.kubernetes.io/tcp-service-port=7001"
+	warn := func(id string) string {
+		return "WARN backend '" + id + "' is used in both TCP and HTTP modes, HTTP requests to it will fail: configure a distinct service for each mode"
+	}
+	testCases := map[string]struct {
+		ing1, ing2 []string
+		logging    string
+	}{
+		"http only": {
+			ing1: []string{"echo1.example.com/", "echo:8080"},
+			ing2: []string{"echo2.example.com/", "echo:8080"},
+		},
+		"tcp only": {
+			ing1: []string{"echo1.example.com/", "echo:8080", passthrough},
+			ing2: []string{"echo2.example.com/", "echo:8080", tcpService},
+		},
+		"distinct services": {
+			ing1: []string{"echo1.example.com/", "echo:8080", passthrough},
+			ing2: []string{"echo2.example.com/", "other:8080"},
+		},
+		"passthrough and http": {
+			ing1:    []string{"echo1.example.com/", "echo:8080", passthrough},
+			ing2:    []string{"echo2.example.com/", "echo:8080"},
+			logging: warn("default_echo_8080"),
+		},
+		"http and tcp service": {
+			ing1:    []string{"echo1.example.com/", "echo:8080"},
+			ing2:    []string{"echo2.example.com/", "echo:8080", tcpService},
+			logging: warn("default_echo_8080"),
+		},
+		"passthrough and its non root path": {
+			ing1:    []string{"echo1.example.com/", "echo:8080", passthrough},
+			ing2:    []string{"echo1.example.com/app", "echo:8080", passthrough},
+			logging: warn("default_echo_8080"),
+		},
+		"http and controller's default backend": {
+			ing1:    []string{"echo1.example.com/", "echo:8080"},
+			ing2:    []string{"echo2.example.com/", "default:8080", passthrough},
+			logging: warn("system_default_8080"),
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			defer c.teardown()
+			c.createSvc1("default/echo", "8080", "172.17.0.11")
+			c.createSvc1("default/other", "8080", "172.17.0.12")
+			c.createSvc1("default/unrelated", "8080", "172.17.0.13")
+
+			createIng := func(name string, param []string) *networking.Ingress {
+				namespace := "default"
+				if param[1] == "default:8080" {
+					namespace = "system"
+				}
+				hostname, path, _ := strings.Cut(param[0], "/")
+				return c.createIng1Ann(namespace+"/"+name, hostname, "/"+path, param[1], paramToMap(param[2:]...))
+			}
+			ing1 := createIng("echo1", test.ing1)
+			// more than one path using the same backend should not duplicate the warning
+			ing2 := createIng("echo2", test.ing2)
+			ing2.Spec.TLS = []networking.IngressTLS{{Hosts: []string{ing2.Spec.Rules[0].Host}}}
+
+			sync := func(full bool, expected string) {
+				t.Helper()
+				c.createConverter().Sync(full)
+				c.hconfig.Commit()
+				c.logger.Logging = slices.DeleteFunc(c.logger.Logging, func(msg string) bool {
+					return strings.HasPrefix(msg, "INFO-V(2) syncing ")
+				})
+				c.logger.CompareLogging(expected)
+			}
+
+			c.cache.IngList = []*networking.Ingress{ing1}
+			sync(true, "")
+			c.cache.Changed.IngressesAdd = []*networking.Ingress{ing2}
+			sync(false, test.logging)
+			// unrelated change, should not log again
+			c.cache.Changed.IngressesAdd = []*networking.Ingress{createIng("echo3", []string{"echo3.example.com/", "unrelated:8080"})}
+			sync(false, "")
+			// only one of the ingress sharing the backend changed
+			c.cache.Changed.IngressesUpd = []*networking.Ingress{ing2}
+			sync(false, test.logging)
+			c.cache.Changed.IngressesDel = []*networking.Ingress{ing2}
+			sync(false, "")
+		})
+	}
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *

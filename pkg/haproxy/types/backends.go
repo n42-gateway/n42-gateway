@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -256,6 +257,15 @@ func (b *Backends) BuildUsedAuthBackends() map[string]bool {
 		}
 	}
 	return usedNames
+}
+
+// HasHTTPPaths returns true if any HTTP proxy sends requests to the backend: from
+// its paths, except the ssl-passthrough ones, or as the default backend.
+func (b *Backends) HasHTTPPaths(backend *Backend) bool {
+	return backend == b.DefaultBackend ||
+		slices.ContainsFunc(backend.Paths, func(path *Path) bool {
+			return !path.Host.SSLPassthrough
+		})
 }
 
 func (b *Backends) BuildHTTPResponses() (responses []HTTPResponses) {

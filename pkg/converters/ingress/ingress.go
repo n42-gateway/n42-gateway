@@ -731,6 +731,11 @@ func (c *converter) syncConfig() {
 	c.frontendPorts.SyncFrontends(c.haproxy.Frontends())
 	usedAuthBackends := c.haproxy.Backends().BuildUsedAuthBackends()
 	c.haproxy.Frontends().AuthProxy.RemoveAuthBackendExcept(usedAuthBackends)
+	for backend := range c.backendAnnotations {
+		if backend.ModeTCP && c.haproxy.Backends().HasHTTPPaths(backend) {
+			c.logger.Warn("backend '%s' is used in both TCP and HTTP modes, HTTP requests to it will fail: configure a distinct service for each mode", backend.ID)
+		}
+	}
 }
 
 func (c *converter) readPathType(path networking.HTTPIngressPath, ann string) hatypes.MatchType {
