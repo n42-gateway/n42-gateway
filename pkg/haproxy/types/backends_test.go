@@ -346,6 +346,58 @@ func TestBackendsMatch(t *testing.T) {
 	}
 }
 
+func TestHasHTTPPaths(t *testing.T) {
+	testCases := []struct {
+		passthrough    []bool // one path per item
+		defaultBackend bool
+		expected       bool
+	}{
+		// 0
+		{},
+		// 1
+		{
+			passthrough: []bool{false},
+			expected:    true,
+		},
+		// 2
+		{
+			passthrough: []bool{true, true},
+		},
+		// 3
+		{
+			passthrough: []bool{true, false},
+			expected:    true,
+		},
+		// 4
+		{
+			defaultBackend: true,
+			expected:       true,
+		},
+		// 5
+		{
+			passthrough:    []bool{true},
+			defaultBackend: true,
+			expected:       true,
+		},
+	}
+	for i, test := range testCases {
+		c := setup(t)
+		backends := CreateBackends(0)
+		backend := backends.AcquireBackend("default", "app", "8080")
+		for _, passthrough := range test.passthrough {
+			backend.AddPath(&Path{
+				Link: CreatePathLink("/", MatchBegin),
+				Host: &Host{SSLPassthrough: passthrough},
+			})
+		}
+		if test.defaultBackend {
+			backends.DefaultBackend = backend
+		}
+		c.compareObjects("http paths", i, backends.HasHTTPPaths(backend), test.expected)
+		c.teardown()
+	}
+}
+
 func TestBuildID(t *testing.T) {
 	testCases := []struct {
 		namespace string
