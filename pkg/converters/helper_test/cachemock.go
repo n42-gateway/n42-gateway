@@ -50,7 +50,7 @@ type CacheMock struct {
 	//
 	HTTPRouteList   []*gatewayv1.HTTPRoute
 	TLSRouteList    []*gatewayv1.TLSRoute
-	TCPRouteList    []*gatewayv1alpha2.TCPRoute
+	TCPRouteList    []*gatewayv1.TCPRoute
 	GatewayList     []*gatewayv1.Gateway
 	GatewayClassMap map[gatewayv1.ObjectName]*gatewayv1.GatewayClass
 	//
@@ -130,7 +130,7 @@ func (c *CacheMock) GetHTTPRouteList() ([]*gatewayv1.HTTPRoute, error) {
 	return c.HTTPRouteList, nil
 }
 
-func (c *CacheMock) GetTCPRouteList() ([]*gatewayv1alpha2.TCPRoute, error) {
+func (c *CacheMock) GetTCPRouteList() ([]*gatewayv1.TCPRoute, error) {
 	return c.TCPRouteList, nil
 }
 
@@ -308,7 +308,7 @@ func (c *CacheMock) UpdateStatus(namedObj client.Object, apply func() bool, opt 
 			}
 		}
 	case *gatewayv1alpha2.TLSRoute:
-	case *gatewayv1alpha2.TCPRoute:
+	case *gatewayv1.TCPRoute:
 	default:
 		return fmt.Errorf("unknown object type: (%T) %s/%s", namedObj, namedObj.GetNamespace(), namedObj.GetName())
 	}
