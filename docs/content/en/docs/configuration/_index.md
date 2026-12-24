@@ -1,7 +1,7 @@
 ---
 title: "Configuration"
 linkTitle: "Configuration"
-weight: 4
+weight: 5
 description: >
   All configuration options: ingress/service annotations, global ConfigMap options, command-line options and template overwriting.
 ---

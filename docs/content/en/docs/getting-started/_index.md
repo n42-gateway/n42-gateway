@@ -130,7 +130,7 @@ The following steps deploy an echoserver image and exposes it in the current nam
 
     ```
     $ kubectl --namespace default create ingress echoserver \
-      --class=haproxy \
+      --class=n42 \
       --rule="echoserver.local/*=echoserver:8080,tls"
     ```
 

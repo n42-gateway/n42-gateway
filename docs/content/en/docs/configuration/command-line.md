@@ -54,7 +54,7 @@ The following command-line options are supported:
 | [`--log-encoder`](#logging)                             | encoder name               | `json` (prod), `console` (dev) | v0.14 |
 | [`--log-encode-time`](#logging)                         | encoder name               | `rfc3339nano` (prod), `iso8601` (dev) | v0.14 |
 | [`--master-socket`](#master-socket)                     | socket path                | use embedded haproxy    | v0.12 |
-| [`--master-worker`](#master-worker)                     | [true\|false]              | false                   | v0.14 |
+| [`--master-worker`](#master-worker)                     | [true\|false]              | `true`                  | v0.14 |
 | [`--max-old-config-files`](#max-old-config-files)       | num of files               | `0`                     |       |
 | [`--profiling`](#stats)                                 | [true\|false]              | `true`                  |       |
 | [`--publish-address`](#publish-address)                 | list of hostname/IP        |                         | v0.15 |
@@ -63,7 +63,7 @@ The following command-line options are supported:
 | [`--ready-check-path`](#stats)                          | path                       | `/readyz`               | v0.15 |
 | [`--reload-interval`](#reload-interval)                 | time                       | `0`                     | v0.13 |
 | [`--reload-retry`](#reload-retry)                       | time                       | `30s`                   | v0.15 |
-| [`--reload-on-configmap-change`](#reload-on-configmap-change) | namespace/name[,...] |                         | v0.17 |
+| [`--reload-on-configmap-change`](#reload-on-configmap-change) | namespace/name[=/mount/dir][,...] |            | v0.17 |
 | [`--reload-strategy`](#reload-strategy)                 | [native\|reusesocket]      | `reusesocket`           |       |
 | [`--report-node-internal-ip-address`](#report-node-internal-ip-address) | [true\|false] | `false`              |       |
 | [`--sort-backends`](#sort-backends)                     | [true\|false]              | `false`                 |       |
@@ -71,7 +71,7 @@ The following command-line options are supported:
 | [`--sort-endpoints-by`](#sort-endpoints-by)             | [endpoint\|ip\|name\|random] | `endpoint`            | v0.11 |
 | [`--stats-collect-processing-period`](#stats)           | time                       | `500ms`                 | v0.10 |
 | [`--stop-handler`](#stats)                              | [true\|false]              | `false`                 | v0.15 |
-| [`--sync-period`](#sync-period)                         | time                       | `10m`                   |       |
+| [`--sync-period`](#sync-period)                         | time                       | `10h`                   |       |
 | [`--tcp-services-configmap`](#tcp-services-configmap)   | namespace/configmapname    | no tcp svc              |       |
 | [`--track-old-instances`](#track-old-instances)         | [true\|false]              | `false`                 | v0.14 |
 | [`--update-status`](#update-status)                     | [true\|false]              | `true`                  |       |
@@ -593,12 +593,20 @@ How long N42 Gateway should wait before trying to reload HAProxy if an error hap
 
 Since v0.17
 
-Comma-separated list of ConfigMaps in `namespace/name` format that trigger a full HAProxy reload
+Comma-separated list of ConfigMaps in `namespace/name[=/mount/dir]` format that trigger a full HAProxy reload
 when their content changes. The ConfigMaps must be mounted as volumes in the controller pod so that
 Kubernetes propagates file updates to the container automatically.
 
 Use this flag when auxiliary configuration (e.g. a sidecar's config file) is delivered via a
 mounted ConfigMap volume and HAProxy must reload to pick up the new content.
+
+Kubernetes updates the files of a mounted ConfigMap some time after the ConfigMap is changed, which can
+take more than a minute depending on the kubelet configuration. HAProxy reads the old content again if it
+is reloaded before that. Since v0.17.1 the directory where the ConfigMap is mounted in the controller container
+can be added to its name, e.g. `--reload-on-configmap-change=ingress/lists=/etc/haproxy/lists`. N42 Gateway
+then reloads HAProxy only after all the keys of the ConfigMap are files in that directory with the same
+content, or after 5 minutes if this does not happen. The directory should be the mount path of the whole
+ConfigMap volume. A ConfigMap without the directory reloads HAProxy as soon as the ConfigMap is changed.
 
 ---
 
@@ -693,7 +701,7 @@ Configures an endpoint with statistics, debugging and health checks. The followi
 
 Options:
 * `--health-check-path`: Defines the URL to be used as a health check for N42 Gateway. Defaults to `/healthz`.
-* `--health-addr`: Defines the address N42 Gateway should listen to. Defaults to `:10254`.
+* `--healthz-addr`: Defines the address N42 Gateway should listen to. Defaults to `:10254`.
 * `--healthz-port`: (deprecated since v0.15) Defines the port number N42 Gateway should listen to. Use `--healthz-addr` instead. Defaults to `10254`.
 * `--profiling`: Configures if the profiling URI should be enabled. Defaults to `true`.
 * `--ready-check-path`: Defines the URL to be used as a readiness check for N42 Gateway. Defaults to `/readyz`.
@@ -707,7 +715,7 @@ Options:
 * `--sync-period`
 
 Configures the default resync period of the Kubernetes client's informer factory. Defaults to 10
-minutes.
+hours.
 
 ---
 

@@ -29,6 +29,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	networking "k8s.io/api/networking/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -1067,6 +1068,11 @@ func (f *framework) CreateTCPRouteA2(ctx context.Context, t *testing.T, gw *gate
 	return route.(*gatewayv1alpha2.TCPRoute)
 }
 
+func (f *framework) CreateTCPRouteV1(ctx context.Context, t *testing.T, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) *gatewayv1.TCPRoute {
+	route := f.CreateTCPRoute(ctx, t, gatewayv1.GroupVersion.Version, gw, svc, o...)
+	return route.(*gatewayv1.TCPRoute)
+}
+
 func (f *framework) CreateTCPRoute(ctx context.Context, t *testing.T, version string, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) client.Object {
 	opt := options.ParseObjectOptions(o...)
 	api := v1.GroupVersion{Group: gatewayv1.GroupName, Version: version}.String()
@@ -1079,8 +1085,6 @@ metadata:
 spec:
   parentRefs:
   - name: ""
-  hostnames:
-  - ""
   rules:
   - backendRefs:
     - name: ""
@@ -1090,10 +1094,19 @@ spec:
 
 	route := f.CreateObject(t, data)
 	route.SetName(name)
-	spec := reflect.ValueOf(route).Elem().FieldByName("Spec").Addr().Interface().(*gatewayv1alpha2.TCPRouteSpec)
-	spec.ParentRefs[0].Name = gatewayv1.ObjectName(gw.Name)
-	spec.Rules[0].BackendRefs[0].Name = gatewayv1.ObjectName(svc.Name)
-	spec.Rules[0].BackendRefs[0].Port = &svc.Spec.Ports[0].Port
+	// v1alpha2 TCPRouteSpec declares its own TCPRouteRule type, so the specs cannot be typecast.
+	var commonSpec *gatewayv1.CommonRouteSpec
+	var backendRef *gatewayv1.BackendRef
+	if version == gatewayv1.GroupVersion.Version {
+		spec := reflect.ValueOf(route).Elem().FieldByName("Spec").Addr().Interface().(*gatewayv1.TCPRouteSpec)
+		commonSpec, backendRef = &spec.CommonRouteSpec, &spec.Rules[0].BackendRefs[0]
+	} else {
+		spec := reflect.ValueOf(route).Elem().FieldByName("Spec").Addr().Interface().(*gatewayv1alpha2.TCPRouteSpec)
+		commonSpec, backendRef = &spec.CommonRouteSpec, &spec.Rules[0].BackendRefs[0]
+	}
+	commonSpec.ParentRefs[0].Name = gatewayv1.ObjectName(gw.Name)
+	backendRef.Name = gatewayv1.ObjectName(svc.Name)
+	backendRef.Port = &svc.Spec.Ports[0].Port
 	opt.Apply(route)
 
 	t.Logf("creating TCPRoute %s/%s\n", route.GetNamespace(), route.GetName())
@@ -1111,6 +1124,33 @@ spec:
 		assert.NoError(t, client.IgnoreNotFound(err))
 	})
 	return route
+}
+
+// RequireRouteAccepted waits until the controller has written a status for the
+// route's single parentRef, with both Accepted and ResolvedRefs set to True.
+func (f *framework) RequireRouteAccepted(ctx context.Context, t *testing.T, route client.Object) {
+	var statusParents func() []gatewayv1.RouteParentStatus
+	switch r := route.(type) {
+	case *gatewayv1.TCPRoute:
+		statusParents = func() []gatewayv1.RouteParentStatus { return r.Status.Parents }
+	case *gatewayv1alpha2.TCPRoute:
+		statusParents = func() []gatewayv1.RouteParentStatus { return r.Status.Parents }
+	default:
+		t.Fatalf("unsupported route type: %T", route)
+	}
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		err := f.cli.Get(ctx, client.ObjectKeyFromObject(route), route)
+		if !assert.NoError(collect, err) {
+			return
+		}
+		parents := statusParents()
+		if !assert.Len(collect, parents, 1) {
+			return
+		}
+		for _, cond := range []gatewayv1.RouteConditionType{gatewayv1.RouteConditionAccepted, gatewayv1.RouteConditionResolvedRefs} {
+			assert.True(collect, meta.IsStatusConditionTrue(parents[0].Conditions, string(cond)), "condition %s", cond)
+		}
+	}, CommonTimeout, CommonInterval)
 }
 
 func (f *framework) CreateObject(t *testing.T, data string) client.Object {
@@ -1160,8 +1200,7 @@ func (*framework) CreateAuthzServer(ctx context.Context, t *testing.T, o ...opti
 	opt := options.ParseAuthzOptions(o...)
 	serverPort := RandomPort()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	startHTTPServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if opt.AuthzKey != "" && r.Header.Get(opt.AuthzKey) != opt.AuthzValue {
 			w.Header().Set("X-Authz", "Unauthorized")
 			w.Header().Set("X-Fail", "error")
@@ -1173,8 +1212,7 @@ func (*framework) CreateAuthzServer(ctx context.Context, t *testing.T, o ...opti
 		w.Header().Set("X-succeed", "ok")
 		w.Header().Set("X-Extra", "succeed")
 		w.WriteHeader(http.StatusOK)
-	})
-	startHTTPServer(t, mux, serverPort)
+	}), serverPort)
 
 	return serverPort
 }
@@ -1186,10 +1224,9 @@ func (*framework) CreateHTTPServer(ctx context.Context, t *testing.T, serverName
 	opt := options.ParseServerOptions(o...)
 	serverPort := RandomPort()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	handleEchoserver := func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(opt.ResponseDelay)
-		content := fmt.Sprintf("echoserver: %s %d %s\n", serverName, serverPort, r.URL.Path)
+		content := fmt.Sprintf("echoserver: %s %d %s\n", serverName, serverPort, r.RequestURI)
 		for name, values := range r.Header {
 			for _, value := range values {
 				content += fmt.Sprintf("%s=%s\n", name, value)
@@ -1197,8 +1234,8 @@ func (*framework) CreateHTTPServer(ctx context.Context, t *testing.T, serverName
 		}
 		_, err := w.Write([]byte(content))
 		assert.NoError(t, err)
-	})
-	mux.HandleFunc("/echo", func(w http.ResponseWriter, r *http.Request) {
+	}
+	handleWebsocket := func(w http.ResponseWriter, r *http.Request) {
 		upgrader := websocket.Upgrader{}
 		ws, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
@@ -1221,13 +1258,21 @@ func (*framework) CreateHTTPServer(ctx context.Context, t *testing.T, serverName
 				opt.WSMessage <- string(msg)
 			}
 		}
-	})
-	startHTTPServer(t, mux, serverPort, o...)
+	}
+
+	startHTTPServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/echo":
+			handleWebsocket(w, r)
+		default:
+			handleEchoserver(w, r)
+		}
+	}), serverPort, o...)
 
 	return serverPort
 }
 
-func startHTTPServer(t *testing.T, mux *http.ServeMux, serverPort int32, o ...options.Server) {
+func startHTTPServer(t *testing.T, handler http.Handler, serverPort int32, o ...options.Server) {
 	opt := options.ParseServerOptions(o...)
 	var tlsConfig *tls.Config
 	if len(opt.Certs) > 0 {
@@ -1241,7 +1286,7 @@ func startHTTPServer(t *testing.T, mux *http.ServeMux, serverPort int32, o ...op
 	}
 	server := http.Server{
 		Addr:      fmt.Sprintf(":%d", serverPort),
-		Handler:   mux,
+		Handler:   handler,
 		TLSConfig: tlsConfig,
 	}
 	t.Logf("creating http server at :%d\n", serverPort)

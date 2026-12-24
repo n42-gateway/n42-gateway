@@ -326,9 +326,10 @@ func (o *Options) AddFlags(fs *flag.FlagSet) {
 	)
 
 	fs.StringVar(&o.ReloadOnConfigMapChange, "reload-on-configmap-change", o.ReloadOnConfigMapChange, ""+
-		"Comma-separated list of ConfigMap names in namespace/name format that trigger a full "+
-		"HAProxy reload when their content changes. The ConfigMaps must be mounted as volumes "+
-		"in the pod so that Kubernetes propagates file changes automatically.",
+		"Comma-separated list of ConfigMap names in namespace/name[=/mount/dir] format that trigger "+
+		"a full HAProxy reload when their content changes. The ConfigMaps must be mounted as volumes "+
+		"in the pod so that Kubernetes propagates file changes automatically. If the directory where "+
+		"the ConfigMap is mounted is declared, the reload waits for its files to be updated.",
 	)
 
 	fs.StringVar(&o.AnnPrefix, "annotations-prefix", o.AnnPrefix, ""+

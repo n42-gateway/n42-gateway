@@ -31,10 +31,10 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
 	gwapischeme "sigs.k8s.io/gateway-api/pkg/client/clientset/versioned/scheme"
 
 	conv_helper "github.com/n42-gateway/n42-gateway/pkg/converters/helper_test"
+	"github.com/n42-gateway/n42-gateway/pkg/converters/ingress"
 	"github.com/n42-gateway/n42-gateway/pkg/converters/tracker"
 	convtypes "github.com/n42-gateway/n42-gateway/pkg/converters/types"
 	"github.com/n42-gateway/n42-gateway/pkg/haproxy"
@@ -544,6 +544,202 @@ paths:
 `,
 		},
 	})
+}
+
+func TestSyncHTTPRouteServiceAnnotations(t *testing.T) {
+	testCases := map[string]struct {
+		listeners  string
+		listeners2 string
+		expPaths   int
+	}{
+		"one listener": {
+			listeners: "l1:80",
+			expPaths:  1,
+		},
+		"two listeners": {
+			listeners: "l1:80,l2:8080",
+			expPaths:  2,
+		},
+		"two gateways": {
+			listeners:  "l1:80",
+			listeners2: "l1:8080",
+			expPaths:   2,
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			_ = c.createGatewayClass("haproxy")
+			c.createGateway1("default/web", test.listeners)
+			r := c.createHTTPRoute1("default/web", "web", "echoserver:8080")
+			if test.listeners2 != "" {
+				c.createGateway1("default/web2", test.listeners2)
+				r.Spec.ParentRefs = append(r.Spec.ParentRefs, gatewayv1.ParentReference{Name: "web2"})
+			}
+			svc, _ := c.createService1("default/echoserver", "8080", "172.17.0.11")
+			svc.Annotations = map[string]string{
+				"n42-gateway.github.io/config-backend":         "http-response del-header server",
+				"n42-gateway.github.io/headers":                "Host: upstream.local",
+				"n42-gateway.github.io/allowlist-source-range": "10.0.0.0/8",
+			}
+
+			conv := c.createConverterWithAnnotations()
+			_ = conv.Sync(true)
+
+			backend := c.hconfig.Backends().FindBackend("default", "web", "_rule0")
+			if !assert.NotNil(t, backend) {
+				return
+			}
+			assert.Equal(t, []string{"http-response del-header server"}, backend.CustomConfigLate, "config-backend")
+			assert.Equal(t, []hatypes.HTTPHeader{{Name: "Host", Value: "upstream.local"}}, backend.RequestHeadersSet, "headers")
+			if assert.Len(t, backend.Paths, test.expPaths) {
+				for _, path := range backend.Paths {
+					assert.Equal(t, []string{"10.0.0.0/8"}, path.AllowedIPHTTP.Rule, "allowlist-source-range on %s", path.Link.Hash())
+				}
+			}
+		})
+	}
+}
+
+func TestSyncHTTPRouteFilterCORSListeners(t *testing.T) {
+	testCases := map[string]struct {
+		listeners string
+		expPaths  int
+	}{
+		"one listener": {
+			listeners: "l1:80",
+			expPaths:  1,
+		},
+		"two listeners": {
+			listeners: "l1:80,l2:8080",
+			expPaths:  2,
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			_ = c.createGatewayClass("haproxy")
+			c.createGateway1("default/web", test.listeners)
+			r := c.createHTTPRoute1("default/web", "web", "echoserver:8080")
+			r.Spec.Rules[0].Filters = []gatewayv1.HTTPRouteFilter{{
+				Type: gatewayv1.HTTPRouteFilterCORS,
+				CORS: &gatewayv1.HTTPCORSFilter{
+					AllowOrigins: []gatewayv1.CORSOrigin{"https://app.local"},
+				},
+			}}
+			svc, _ := c.createService1("default/echoserver", "8080", "172.17.0.11")
+			svc.Annotations = map[string]string{
+				"n42-gateway.github.io/cors-enable":       "true",
+				"n42-gateway.github.io/cors-allow-origin": "https://svc.local",
+			}
+
+			conv := c.createConverterWithAnnotations()
+			_ = conv.Sync(true)
+
+			backend := c.hconfig.Backends().FindBackend("default", "web", "_rule0")
+			if !assert.NotNil(t, backend) {
+				return
+			}
+			if assert.Len(t, backend.Paths, test.expPaths) {
+				for _, path := range backend.Paths {
+					assert.True(t, path.Cors.Enabled, "CORS on %s", path.Link.Hash())
+					assert.Equal(t, []string{"https://app.local"}, path.Cors.AllowOrigin, "CORS origin on %s", path.Link.Hash())
+				}
+			}
+		})
+	}
+}
+
+func TestSyncTCPRouteServiceAnnotations(t *testing.T) {
+	testCases := map[string]struct {
+		listeners  string
+		listeners2 string
+	}{
+		"one listener": {
+			listeners: "l1:5432",
+		},
+		"two listeners": {
+			listeners: "l1:5432,l2:5433",
+		},
+		"two gateways": {
+			listeners:  "l1:5432",
+			listeners2: "l1:5433",
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			_ = c.createGatewayClass("haproxy")
+			c.createGateway1("default/pg", test.listeners)
+			r := c.createTCPRoute1("default/pg", "pg", "postgres:5432")
+			if test.listeners2 != "" {
+				c.createGateway1("default/pg2", test.listeners2)
+				r.Spec.ParentRefs = append(r.Spec.ParentRefs, gatewayv1.ParentReference{Name: "pg2"})
+			}
+			svc, _ := c.createService1("default/postgres", "5432", "172.17.0.11")
+			svc.Annotations = map[string]string{
+				"n42-gateway.github.io/config-backend":         "timeout server 1m",
+				"n42-gateway.github.io/allowlist-source-range": "10.0.0.0/8",
+			}
+
+			conv := c.createConverterWithAnnotations()
+			_ = conv.Sync(true)
+
+			backend := c.hconfig.Backends().FindBackend("default", "pg", "_tcprule0")
+			if !assert.NotNil(t, backend) {
+				return
+			}
+			assert.Equal(t, []string{"timeout server 1m"}, backend.CustomConfigLate, "config-backend")
+			assert.Equal(t, []string{"10.0.0.0/8"}, backend.AllowedIPTCP.Rule, "allowlist-source-range")
+		})
+	}
+}
+
+func TestSyncTLSRouteServiceAnnotations(t *testing.T) {
+	testCases := map[string]struct {
+		listeners  string
+		listeners2 string
+	}{
+		"one listener": {
+			listeners: "l1:8443",
+		},
+		"two listeners": {
+			listeners: "l1:8443,l2:8444",
+		},
+		"two gateways": {
+			listeners:  "l1:8443",
+			listeners2: "l1:8444",
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			_ = c.createGatewayClass("haproxy")
+			c.createSecret1("default/crt")
+			c.createGateway2("default/web", test.listeners, "crt")
+			r := c.createTLSRoute1("default/web", "web", "echoserver:8080")
+			r.Spec.Hostnames = []gatewayv1.Hostname{"domain.local"}
+			if test.listeners2 != "" {
+				c.createGateway2("default/web2", test.listeners2, "crt")
+				r.Spec.ParentRefs = append(r.Spec.ParentRefs, gatewayv1.ParentReference{Name: "web2"})
+			}
+			svc, _ := c.createService1("default/echoserver", "8080", "172.17.0.11")
+			svc.Annotations = map[string]string{
+				"n42-gateway.github.io/config-backend":         "timeout server 1m",
+				"n42-gateway.github.io/allowlist-source-range": "10.0.0.0/8",
+			}
+
+			conv := c.createConverterWithAnnotations()
+			_ = conv.Sync(true)
+
+			backend := c.hconfig.Backends().FindBackend("default", "web", "_tlsrule0")
+			if !assert.NotNil(t, backend) {
+				return
+			}
+			assert.Equal(t, []string{"timeout server 1m"}, backend.CustomConfigLate, "config-backend")
+			assert.Equal(t, []string{"10.0.0.0/8"}, backend.AllowedIPTCP.Rule, "allowlist-source-range")
+		})
+	}
 }
 
 func TestSyncTCPRouteCore(t *testing.T) {
@@ -1314,6 +1510,21 @@ func (c *testConfig) createConverter() *converter {
 	).(*converter)
 }
 
+// createConverterWithAnnotations creates a gateway converter that reads
+// Service annotations with the ingress converter, as the controller does.
+func (c *testConfig) createConverterWithAnnotations() *converter {
+	options := &convtypes.ConverterOptions{
+		Cache:            c.cache,
+		Logger:           c.logger,
+		Tracker:          c.tracker,
+		HasGateway:       true,
+		AnnotationPrefix: []string{"n42-gateway.github.io"},
+	}
+	changed := c.cache.LegacySwapObjects()
+	annotationReader := ingress.NewIngressConverter(options, c.hconfig, changed)
+	return NewGatewayConverter(options, c.hconfig, changed, annotationReader).(*converter)
+}
+
 func (c *testConfig) createNamespace(name, labels string) *api.Namespace {
 	ns := &api.Namespace{}
 	ns.Name = name
@@ -1401,9 +1612,9 @@ spec:
 		l.Port = lport
 		// TODO hardcoded for now, use integration test's framework instead in the future
 		switch lport {
-		case 5432:
+		case 5432, 5433:
 			l.Protocol = gatewayv1.TCPProtocolType
-		case 8443:
+		case 8443, 8444:
 			l.Protocol = gatewayv1.TLSProtocolType
 		case 443:
 			l.Protocol = gatewayv1.HTTPSProtocolType
@@ -1525,8 +1736,8 @@ func (c *testConfig) createTLSRoute1(name, parent, services string) *gatewayv1.T
 	return r
 }
 
-func (c *testConfig) createTCPRoute1(name, parent, services string) *gatewayv1alpha2.TCPRoute {
-	r := CreateObject(c.createRoute("TCPRoute", "v1alpha2", name, parent, services)).(*gatewayv1alpha2.TCPRoute)
+func (c *testConfig) createTCPRoute1(name, parent, services string) *gatewayv1.TCPRoute {
+	r := CreateObject(c.createRoute("TCPRoute", "v1", name, parent, services)).(*gatewayv1.TCPRoute)
 	c.cache.TCPRouteList = append(c.cache.TCPRouteList, r)
 	return r
 }

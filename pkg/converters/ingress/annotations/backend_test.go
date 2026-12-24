@@ -1813,6 +1813,55 @@ host: %[service].%[namespace].svc.cluster.local
 	}
 }
 
+func TestHealthCheckInterval(t *testing.T) {
+	testCases := map[string]struct {
+		value    string
+		expected string // empty means disabled
+		invalid  bool
+	}{
+		"time with suffix":     {value: "10s", expected: "10s"},
+		"days":                 {value: "1d", expected: "1d"},
+		"empty":                {value: ""},
+		"zero":                 {value: "0"},
+		"zero with suffix":     {value: "0s"},
+		"zeros":                {value: "00"},
+		"negative":             {value: "-1"},
+		"negative with suffix": {value: "-10s"},
+		"no suffix":            {value: "5000", expected: "2s", invalid: true},
+		"decimal":              {value: "1.5s", expected: "2s", invalid: true},
+		"negative decimal":     {value: "-1.5", expected: "2s", invalid: true},
+		"not a number":         {value: "abc", expected: "2s", invalid: true},
+		"unknown suffix":       {value: "10zz", expected: "2s", invalid: true},
+		"negative bad suffix":  {value: "-10zz", expected: "2s", invalid: true},
+		"only suffix":          {value: "s", expected: "2s", invalid: true},
+		"only sign":            {value: "-", expected: "2s", invalid: true},
+	}
+	source := &Source{Namespace: "default", Name: "ing1", Type: "ingress"}
+	annDefault := map[string]string{ingtypes.BackHealthCheckInterval: "2s"}
+	for _, key := range []string{ingtypes.BackHealthCheckInterval, ingtypes.BackBackendCheckInterval} {
+		for name, test := range testCases {
+			t.Run(key+"/"+name, func(t *testing.T) {
+				c := setup(t)
+				// health-check-port enables health check by itself, so it should be ignored if the interval disables it
+				ann := map[string]string{key: test.value, ingtypes.BackHealthCheckPort: "4000"}
+				d := c.createBackendData("default/app", source, ann, annDefault)
+				c.createUpdater().buildBackendHealthCheck(d)
+				var expected hatypes.HealthCheck
+				if test.expected != "" {
+					expected = hatypes.HealthCheck{Interval: test.expected, Port: 4000}
+				}
+				assert.Equal(t, expected, d.backend.HealthCheck)
+				var logging string
+				if test.invalid {
+					logging = "WARN ignoring invalid health check interval on ingress 'default/ing1', using '2s': " + test.value
+				}
+				c.logger.CompareLogging(logging)
+				c.teardown()
+			})
+		}
+	}
+}
+
 func TestHSTS(t *testing.T) {
 	testCases := []struct {
 		paths      []string
@@ -3425,5 +3474,133 @@ WARN skipping invalid IP or cidr on ingress 'default/ing1': 192.168.0/16`,
 		c.compareObjects("whitelist tcp", i, d.backend.AllowedIPTCP.Rule, test.expected)
 		c.logger.CompareLogging(test.logging)
 		c.teardown()
+	}
+}
+
+func TestPreferSameNode(t *testing.T) {
+	// node=weight[,node=weight...]
+	buildEndpoints := func(endpoints string) []*hatypes.Endpoint {
+		var eps []*hatypes.Endpoint
+		for _, endpoint := range strings.Split(endpoints, ",") {
+			nodeWeight := strings.Split(endpoint, "=")
+			weight, _ := strconv.Atoi(nodeWeight[1])
+			eps = append(eps, &hatypes.Endpoint{
+				Enabled:  true,
+				IP:       "172.17.0.11",
+				Port:     8080,
+				NodeName: nodeWeight[0],
+				Weight:   weight,
+			})
+		}
+		return eps
+	}
+	testCases := map[string]struct {
+		prefer     string
+		nodeName   string
+		endpoints  string
+		expWeights []int
+		logging    string
+	}{
+		"key not declared": {
+			nodeName:   "node1",
+			endpoints:  "node1=1,node2=1,node3=1",
+			expWeights: []int{1, 1, 1},
+		},
+		"explicitly disabled": {
+			prefer:     "false",
+			nodeName:   "node1",
+			endpoints:  "node1=1,node2=1,node3=1",
+			expWeights: []int{1, 1, 1},
+		},
+		"controller's node name is unknown": {
+			prefer:     "true",
+			endpoints:  "node1=1,node2=1,=1",
+			expWeights: []int{1, 1, 1},
+			logging: `
+WARN ignoring prefer-same-node on ingress 'default/ing1', controller's node name is unknown
+WARN ignoring prefer-same-node on ingress 'default/ing1', controller's node name is unknown`,
+		},
+		"ingress default weight": {
+			prefer:     "true",
+			nodeName:   "node1",
+			endpoints:  "node1=1,node2=1,node3=1",
+			expWeights: []int{256, 1, 1},
+		},
+		"gateway default weight": {
+			prefer:     "true",
+			nodeName:   "node2",
+			endpoints:  "node1=128,node2=128,node3=128",
+			expWeights: []int{1, 256, 1},
+		},
+		"no endpoint in the same node, balance is preserved": {
+			prefer:     "true",
+			nodeName:   "node4",
+			endpoints:  "node1=128,node2=64,node3=128",
+			expWeights: []int{128, 64, 128},
+		},
+		"endpoint without node name": {
+			prefer:     "true",
+			nodeName:   "node1",
+			endpoints:  "node1=1,=1",
+			expWeights: []int{256, 1},
+		},
+		"more than one endpoint in the same node": {
+			prefer:     "true",
+			nodeName:   "node1",
+			endpoints:  "node1=1,node1=1,node2=1",
+			expWeights: []int{256, 256, 1},
+		},
+		"proportion between local endpoints is preserved": {
+			prefer:     "true",
+			nodeName:   "node1",
+			endpoints:  "node1=30,node1=10,node2=30,node3=10",
+			expWeights: []int{256, 85, 1, 1},
+		},
+		"draining endpoints continue draining": {
+			prefer:     "true",
+			nodeName:   "node1",
+			endpoints:  "node1=1,node1=0,node2=1,node2=0",
+			expWeights: []int{256, 0, 1, 0},
+		},
+		"the only local endpoint is draining": {
+			prefer:     "true",
+			nodeName:   "node1",
+			endpoints:  "node1=0,node2=128,node3=128",
+			expWeights: []int{0, 128, 128},
+		},
+		"already at the maximum weight": {
+			prefer:     "true",
+			nodeName:   "node1",
+			endpoints:  "node1=256,node2=256",
+			expWeights: []int{256, 1},
+		},
+	}
+	source := &Source{
+		Namespace: "default",
+		Name:      "ing1",
+		Type:      "ingress",
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			ann := map[string]string{}
+			if test.prefer != "" {
+				ann[ingtypes.BackPreferSameNode] = test.prefer
+			}
+			d := c.createBackendData("default/app", source, ann, map[string]string{})
+			d.backend.Endpoints = buildEndpoints(test.endpoints)
+			u := c.createUpdater()
+			u.options.NodeName = test.nodeName
+			// should be idempotent
+			u.buildBackendPreferSameNode(d)
+			u.buildBackendPreferSameNode(d)
+			weights := make([]int, len(d.backend.Endpoints))
+			for i, ep := range d.backend.Endpoints {
+				weights[i] = ep.Weight
+			}
+			assert.Equal(t, test.expWeights, weights)
+			c.logger.CompareLogging(test.logging)
+			c.teardown()
+		})
 	}
 }

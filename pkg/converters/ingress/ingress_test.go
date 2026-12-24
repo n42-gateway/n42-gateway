@@ -32,6 +32,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	k8stypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/utils/ptr"
@@ -433,6 +434,111 @@ func TestSyncServerIDs(t *testing.T) {
 `)
 }
 
+func TestSyncServerIDsSource(t *testing.T) {
+	testCases := []struct {
+		source  string
+		uids    []string
+		expect  string
+		logging string
+	}{
+		// pod-name: only the pod name is hashed, so a recreated pod (new UID) keeps its ID
+		{
+			source: "pod-name",
+			uids:   []string{"uid-a1", "uid-a2"},
+			expect: `
+- id: default_echo_8080
+  endpoints:
+  - ip: 172.17.1.101
+    port: 8080
+    puid: 1533480673
+  - ip: 172.17.1.102
+    port: 8080
+    puid: 1516703054`,
+		},
+		{
+			source: "pod-name",
+			uids:   []string{"uid-b1", "uid-b2"},
+			expect: `
+- id: default_echo_8080
+  endpoints:
+  - ip: 172.17.1.101
+    port: 8080
+    puid: 1533480673
+  - ip: 172.17.1.102
+    port: 8080
+    puid: 1516703054`,
+		},
+		// the UID is hashed by default, same pod names get different IDs
+		{
+			source: "",
+			uids:   []string{"uid-a1", "uid-a2"},
+			expect: `
+- id: default_echo_8080
+  endpoints:
+  - ip: 172.17.1.101
+    port: 8080
+    puid: 395387590
+  - ip: 172.17.1.102
+    port: 8080
+    puid: 378609971`,
+		},
+		{
+			source: "pod-uid",
+			uids:   []string{"uid-a1", "uid-a2"},
+			expect: `
+- id: default_echo_8080
+  endpoints:
+  - ip: 172.17.1.101
+    port: 8080
+    puid: 395387590
+  - ip: 172.17.1.102
+    port: 8080
+    puid: 378609971`,
+		},
+		// an invalid source falls back to the UID
+		{
+			source: "invalid",
+			uids:   []string{"uid-a1", "uid-a2"},
+			expect: `
+- id: default_echo_8080
+  endpoints:
+  - ip: 172.17.1.101
+    port: 8080
+    puid: 395387590
+  - ip: 172.17.1.102
+    port: 8080
+    puid: 378609971`,
+			logging: `WARN invalid backend-server-id-source 'invalid' on Service 'default/echo', using 'pod-uid' instead`,
+		},
+	}
+	for _, test := range testCases {
+		c := setup(t)
+
+		svc, eps := c.createSvc1("default/echo", "8080", "172.17.1.101,172.17.1.102")
+		eps[0].Endpoints[0].TargetRef = &api.ObjectReference{Namespace: "default", Name: "echo-0"}
+		eps[0].Endpoints[1].TargetRef = &api.ObjectReference{Namespace: "default", Name: "echo-1"}
+
+		c.cache.PodList = make(map[string]*api.Pod)
+		c.cache.PodList["default/echo-0"] = c.createPod1("default/echo-0", "172.17.1.101", "http:8080")
+		c.cache.PodList["default/echo-1"] = c.createPod1("default/echo-1", "172.17.1.102", "http:8080")
+		c.cache.PodList["default/echo-0"].UID = k8stypes.UID(test.uids[0])
+		c.cache.PodList["default/echo-1"].UID = k8stypes.UID(test.uids[1])
+
+		svc.Annotations = map[string]string{"ingress.kubernetes.io/" + ingtypes.BackAssignBackendServerID: "true"}
+		if test.source != "" {
+			svc.Annotations["ingress.kubernetes.io/"+ingtypes.BackBackendServerIDSource] = test.source
+		}
+		c.Sync(
+			c.createIng1("default/echo", "echo.example.com", "/", "echo:8080"),
+		)
+
+		c.compareConfigBack(test.expect + defaultBackendConfig)
+		c.logger.CompareLogging(test.logging)
+
+		c.teardown()
+	}
+}
+
 func TestSyncRootPathLast(t *testing.T) {
 	c := setup(t)
 	defer c.teardown()
@@ -506,6 +612,40 @@ func TestSyncBackendSorted(t *testing.T) {
   endpoints:
   - ip: 172.17.0.13
     port: 8080` + defaultBackendConfig)
+}
+
+func TestSyncTLSHostsPathOrder(t *testing.T) {
+	hosts := []string{"echo1.example.com", "echo2.example.com", "echo3.example.com"}
+	// map iteration order is random, so repeat to catch an unstable path order
+	for range 50 {
+		c := setup(t)
+		c.createSvc1Auto()
+		ing := c.createIngTLS1("default/echo", hosts[0], "/", "echo:8080", "tls:"+strings.Join(hosts, ","))
+		for _, host := range hosts[1:] {
+			rule := ing.Spec.Rules[0]
+			rule.Host = host
+			ing.Spec.Rules = append(ing.Spec.Rules, rule)
+		}
+		c.createSecretTLS1("default/tls")
+		c.Sync(ing)
+
+		var paths []string
+		for _, path := range c.hconfig.Backends().FindBackend("default", "echo", "8080").Paths {
+			paths = append(paths, fmt.Sprintf("%s %s https=%t", path.ID, path.Hostname(), path.Host.Frontend.IsHTTPS))
+		}
+		c.teardown()
+		expected := []string{
+			"path01 echo1.example.com https=false",
+			"path02 echo2.example.com https=false",
+			"path03 echo3.example.com https=false",
+			"path04 echo1.example.com https=true",
+			"path05 echo2.example.com https=true",
+			"path06 echo3.example.com https=true",
+		}
+		if !slices.Equal(paths, expected) {
+			t.Fatalf("unexpected path order: %v", paths)
+		}
+	}
 }
 
 func TestSyncRedeclarePath(t *testing.T) {
@@ -2322,6 +2462,67 @@ func TestSyncAnnBackDefault(t *testing.T) {
 	c.logger.CompareLogging(`
 WARN skipping backend 'echo5:8080' annotation(s) from Ingress 'default/echo5' due to conflict: [balance-algorithm]
 WARN skipping backend 'echo7:8080' annotation(s) from Ingress 'default/echo7' due to conflict: [balance-algorithm]`)
+}
+
+func TestSyncAnnBackHealthCheckInterval(t *testing.T) {
+	const health = ingtypes.BackHealthCheckInterval
+	const backend = ingtypes.BackBackendCheckInterval // deprecated alias
+	// logged once per backend: the default backend and the echo service
+	const invalidGlobal = `
+WARN ignoring invalid health check interval on <global>, using '2s': abc
+WARN ignoring invalid health check interval on <global>, using '2s': abc`
+	testCases := map[string]struct {
+		global   map[string]string
+		ann      map[string]string
+		expected string // empty means disabled
+		logging  string
+	}{
+		"not declared":            {expected: "2s"},
+		"global":                  {global: map[string]string{health: "10s"}, expected: "10s"},
+		"global alias":            {global: map[string]string{backend: "10s"}, expected: "10s"},
+		"global zero":             {global: map[string]string{health: "0"}},
+		"global alias zero":       {global: map[string]string{backend: "0"}},
+		"global empty":            {global: map[string]string{health: ""}},
+		"global alias empty":      {global: map[string]string{backend: ""}},
+		"global over alias":       {global: map[string]string{health: "10s", backend: "0"}, expected: "10s"},
+		"global empty over alias": {global: map[string]string{health: "", backend: "10s"}},
+		"global invalid": {
+			global:   map[string]string{health: "abc"},
+			expected: "2s",
+			logging:  invalidGlobal,
+		},
+		"global alias invalid": {
+			global:   map[string]string{backend: "abc"},
+			expected: "2s",
+			logging:  invalidGlobal,
+		},
+		"annotation over alias":        {ann: map[string]string{health: "10s", backend: "0"}, expected: "10s"},
+		"annotation empty over alias":  {ann: map[string]string{health: "", backend: "10s"}},
+		"annotation over global":       {global: map[string]string{health: "0"}, ann: map[string]string{health: "10s"}, expected: "10s"},
+		"annotation alias over global": {global: map[string]string{health: ""}, ann: map[string]string{backend: "10s"}, expected: "10s"},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			defer c.teardown()
+			ann := map[string]string{}
+			for key, value := range test.ann {
+				ann["ingress.kubernetes.io/"+key] = value
+			}
+			c.createSvc1AutoAnn(ann)
+			c.cache.IngList = []*networking.Ingress{
+				c.createIng1("default/echo", "echo.example.com", "/", "echo:8080"),
+			}
+			c.cache.Changed.GlobalConfigMapDataNew = test.global
+			// Sync() from testConfig mocks the updater, we need the real one here
+			c.createConverter().Sync(true)
+			interval := c.hconfig.Backends().FindBackend("default", "echo", "8080").HealthCheck.Interval
+			if interval != test.expected {
+				t.Errorf("expected interval '%s', but found '%s'", test.expected, interval)
+			}
+			c.logger.CompareLogging(test.logging)
+		})
+	}
 }
 
 func TestSyncAnnBackHeaderMatch(t *testing.T) {

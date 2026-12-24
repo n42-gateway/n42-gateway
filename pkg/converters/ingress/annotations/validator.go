@@ -34,7 +34,7 @@ type validate struct {
 
 var (
 	corsOriginRegex  = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://[A-Za-z0-9\-\.]*(:[0-9]+)?|\*)$`)
-	corsMethodsRegex = regexp.MustCompile(`^([A-Za-z]+,?\s?)+$`)
+	corsMethodsRegex = regexp.MustCompile(`^(([A-Za-z]+,?\s?)+|\*)$`)
 	corsHeadersRegex = regexp.MustCompile(`^([A-Za-z0-9\-\_]+,?\s?)|\*+$`)
 )
 
@@ -83,15 +83,14 @@ var validators = map[string]func(v validate) (string, bool){
 		return "", false
 	},
 	ingtypes.BackCorsMaxAge: func(v validate) (string, bool) {
-		maxAge, err := strconv.Atoi(v.value)
-		if err == nil || maxAge > 0 {
-			return v.value, true
+		if maxAge, err := strconv.Atoi(v.value); err == nil && maxAge >= 0 {
+			return strconv.Itoa(maxAge), true
 		}
 		v.logger.Warn("ignoring invalid cors max age on %s: %s", v.source, v.value)
 		return "", false
 	},
 	ingtypes.BackHSTS:                  validateBool,
-	ingtypes.BackHSTSMaxAge:            validateInt,
+	ingtypes.BackHSTSMaxAge:            validateNonNegativeInt,
 	ingtypes.BackHSTSPreload:           validateBool,
 	ingtypes.BackHSTSIncludeSubdomains: validateBool,
 	ingtypes.BackSSLRedirect:           validateBool,
@@ -105,8 +104,8 @@ func validateBool(v validate) (string, bool) {
 	return "", false
 }
 
-func validateInt(v validate) (string, bool) {
-	if res, err := strconv.Atoi(v.value); err == nil {
+func validateNonNegativeInt(v validate) (string, bool) {
+	if res, err := strconv.Atoi(v.value); err == nil && res >= 0 {
 		return strconv.Itoa(res), true
 	}
 	v.logger.Warn("ignoring invalid int expression on %s key '%s': %s", v.source, v.key, v.value)

@@ -709,14 +709,38 @@ func (c *updater) buildBackendAgentCheck(d *backData) {
 	d.backend.AgentCheck.Send = d.mapper.Get(ingtypes.BackAgentCheckSend).StringLine()
 }
 
+var regexDisabledHealthCheckInterval = regexp.MustCompile(`^(-[0-9]+|0+)(us|ms|s|m|h|d)?$`)
+
+// parseHealthCheckInterval returns an empty string if the health check
+// should be disabled, which means an empty, zero or negative interval.
+func (c *updater) parseHealthCheckInterval(cfg *ConfigValue) string {
+	// TODO this should come from the default value of the config key, see #1661
+	const defaultInterval = "2s"
+	if cfg.Value == "" || regexDisabledHealthCheckInterval.MatchString(cfg.Value) {
+		return ""
+	}
+	if regexValidTime.MatchString(cfg.Value) {
+		return cfg.Value
+	}
+	c.logger.Warn("ignoring invalid health check interval on %s, using '%s': %s", cfg.Source, defaultInterval, cfg.Value)
+	return defaultInterval
+}
+
 func (c *updater) buildBackendHealthCheck(d *backData) {
+	config := d.mapper.Get(ingtypes.BackHealthCheckInterval)
+	if config.Source == nil {
+		if alias := d.mapper.Get(ingtypes.BackBackendCheckInterval); alias.Source != nil {
+			config = alias
+		}
+	}
+	interval := c.parseHealthCheckInterval(config)
+	if interval == "" {
+		// any other health check option would enable it again
+		return
+	}
 	d.backend.HealthCheck.Addr = d.mapper.Get(ingtypes.BackHealthCheckAddr).StringLine()
 	d.backend.HealthCheck.FallCount = d.mapper.Get(ingtypes.BackHealthCheckFallCount).Int()
-	interval := d.mapper.Get(ingtypes.BackHealthCheckInterval)
-	if interval.Value == "" {
-		interval = d.mapper.Get(ingtypes.BackBackendCheckInterval)
-	}
-	d.backend.HealthCheck.Interval = c.validateTime(interval)
+	d.backend.HealthCheck.Interval = interval
 	d.backend.HealthCheck.Port = d.mapper.Get(ingtypes.BackHealthCheckPort).Int()
 	d.backend.HealthCheck.RiseCount = d.mapper.Get(ingtypes.BackHealthCheckRiseCount).Int()
 	d.backend.HealthCheck.URI = d.mapper.Get(ingtypes.BackHealthCheckURI).StringLine()
@@ -859,6 +883,50 @@ func (c *updater) buildBackendPeers(d *backData) {
 		return
 	}
 	d.backend.PeersTable = table.StringLine()
+}
+
+// maxServerWeight is the highest weight HAProxy accepts on a server.
+const maxServerWeight = 256
+
+// buildBackendPreferSameNode makes the endpoints running in the same node of
+// this controller receive most of the requests. Endpoints from other nodes are
+// preserved in the backend, with their health checks, using the lowest weight.
+//
+// Weight is used instead of the backup keyword because it can be changed via
+// the runtime API, so endpoint updates continue to not need a reload.
+func (c *updater) buildBackendPreferSameNode(d *backData) {
+	preferSameNode := d.mapper.Get(ingtypes.BackPreferSameNode)
+	if !preferSameNode.Bool() {
+		return
+	}
+	nodeName := c.options.NodeName
+	if nodeName == "" {
+		// missing controller's node name, eg running out of the cluster
+		c.logger.Warn("ignoring prefer-same-node on %v, controller's node name is unknown", preferSameNode.Source)
+		return
+	}
+	// Weight zero means draining or out of blue/green balance, leave as is.
+	maxLocalWeight := 0
+	for _, ep := range d.backend.Endpoints {
+		if ep.NodeName == nodeName && ep.Weight > maxLocalWeight {
+			maxLocalWeight = ep.Weight
+		}
+	}
+	if maxLocalWeight == 0 {
+		// no endpoint in this node, leave the balance between the others as is.
+		return
+	}
+	for _, ep := range d.backend.Endpoints {
+		if ep.Weight == 0 {
+			continue
+		}
+		if ep.NodeName == nodeName {
+			// preserves the proportion between local endpoints
+			ep.Weight = max(1, ep.Weight*maxServerWeight/maxLocalWeight)
+		} else {
+			ep.Weight = 1
+		}
+	}
 }
 
 var validDomainRegex = regexp.MustCompile(`^([A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,6}$`)

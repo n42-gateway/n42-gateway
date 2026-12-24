@@ -163,6 +163,7 @@ func (s *Services) setup(ctx context.Context) error {
 		LocalFSPrefix:    cfg.LocalFSPrefix,
 		IPMode:           ipMode,
 		IsExternal:       instanceOptions.IsExternal,
+		NodeName:         cfg.ControllerNodeName,
 		MasterSocket:     instanceOptions.MasterSocket,
 		AdminSocket:      instanceOptions.AdminSocket,
 		AcmeSocket:       instanceOptions.AcmeSocket,
@@ -178,7 +179,7 @@ func (s *Services) setup(ctx context.Context) error {
 		WatchIngress:     cfg.WatchIngress,
 		HasGateway:       cfg.HasGateway,
 		HasTLSRoute:      cfg.HasTLSRouteA2 || cfg.HasTLSRouteV1,
-		HasTCPRoute:      cfg.HasTCPRouteA2,
+		HasTCPRoute:      cfg.HasTCPRouteA2 || cfg.HasTCPRouteV1,
 	}
 	instance := haproxy.CreateInstance(s.legacylogger.new("haproxy"), instanceOptions)
 	if err := instance.ParseTemplates(); err != nil {

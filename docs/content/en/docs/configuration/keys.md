@@ -303,7 +303,7 @@ The table below describes all supported configuration keys.
 | [`auth-headers-succeed`](#auth-external)             | `<header>,...`                          | Path     | `*`                              |
 | [`auth-log-format`](#log-format)                     | http log format for auth external       | Global   | do not log                       |
 | [`auth-method`](#auth-external)                      | http request method                     | Path     | `GET`                            |
-| [`auth-proxy`](#auth-external)                       | frontend name and tcp port interval     | Global   | `_front__auth:14415-14499`       |
+| [`auth-proxy`](#auth-external)                       | frontend name and tcp port interval     | Global   | `_front__auth__local:14415-14499` |
 | [`auth-realm`](#auth-basic)                          | realm string                            | Path     |                                  |
 | [`auth-secret`](#auth-basic)                         | secret name                             | Path     |                                  |
 | [`auth-signin`](#auth-external)                      | Sign in URL                             | Path     |                                  |
@@ -311,11 +311,12 @@ The table below describes all supported configuration keys.
 | [`auth-tls-error-page`](#auth-tls)                   | url                                     | Host     |                                  |
 | [`auth-tls-default-secret`](#auth-tls)               | namespace/secret name                   | Global   |                                  |
 | [`auth-tls-secret`](#auth-tls)                       | namespace/secret name                   | Host     |                                  |
-| [`auth-tls-strict`](#auth-tls)                       | [true\|false]                           | Host     |                                  |
+| [`auth-tls-strict`](#auth-tls)                       | [true\|false]                           | Host     | `true`                           |
 | [`auth-tls-verify-client`](#auth-tls)                | [off\|optional\|on\|optional_no_ca]     | Host     |                                  |
 | [`auth-url`](#auth-external)                         | Authentication URL                      | Path     |                                  |
 | [`backend-check-interval`](#health-check)            | time with suffix                        | Backend  | `2s`                             |
 | [`backend-protocol`](#backend-protocol)              | [h1\|h2\|h1-ssl\|h2-ssl]                | Backend  | `h1`                             |
+| [`backend-server-id-source`](#backend-server-id)     | [pod-uid\|pod-name]                     | Backend  | `pod-uid`                        |
 | [`backend-server-naming`](#backend-server-naming)    | [sequence\|ip\|pod]                     | Backend  | `sequence`                       |
 | [`backend-server-rename`](#backend-server-naming)    | [true\|false]                           | Backend  | `false`                          |
 | [`backend-server-slots-increment`](#dynamic-scaling) | number of slots                         | Backend  | `1`                              |
@@ -348,7 +349,7 @@ The table below describes all supported configuration keys.
 | [`config-tcp`](#configuration-snippet)               | multiline ConfigMap based TCP config    | Global   |                                  |
 | [`config-tcp-service`](#configuration-snippet)       | multiline TCP service config            | TCP      |                                  |
 | [`cookie-key`](#affinity)                            | secret key                              | Global   | `Ingress`                        |
-| [`cors-allow-credentials`](#cors)                    | [true\|false]                           | Path     |                                  |
+| [`cors-allow-credentials`](#cors)                    | [true\|false]                           | Path     | `false`                          |
 | [`cors-allow-headers`](#cors)                        | headers list                            | Path     |                                  |
 | [`cors-allow-methods`](#cors)                        | methods list                            | Path     |                                  |
 | [`cors-allow-origin`](#cors)                         | URL                                     | Path     |                                  |
@@ -380,11 +381,11 @@ The table below describes all supported configuration keys.
 | [`fcgi-enabled-apps`](#fastcgi)                      | comma-separated list of names           | Global   | `*`                              |
 | [`forwardfor`](#forwardfor)                          | [add\|ignore\|ifmissing]                | Global   | `add`                            |
 | [~~`fronting-proxy-port`~~](#http-passthrough)       | port number                             | Global   | 0 (do not listen)                |
-| [`groupname`](#security)                             | haproxy group name                      | Global   | `haproxy`                        |
+| [`groupname`](#security)                             | haproxy group name                      | Global   |                                  |
 | [`headers`](#headers)                                | multiline header:value pair             | Backend  |                                  |
 | [`health-check-addr`](#health-check)                 | address for health checks               | Backend  |                                  |
 | [`health-check-fall-count`](#health-check)           | number of failures                      | Backend  |                                  |
-| [`health-check-interval`](#health-check)             | time with suffix                        | Backend  |                                  |
+| [`health-check-interval`](#health-check)             | time with suffix                        | Backend  | `2s`                             |
 | [`health-check-port`](#health-check)                 | port for health checks                  | Backend  |                                  |
 | [`health-check-rise-count`](#health-check)           | number of successes                     | Backend  |                                  |
 | [`health-check-uri`](#health-check)                  | uri for http health checks              | Backend  |                                  |
@@ -425,7 +426,7 @@ The table below describes all supported configuration keys.
 | [`no-redirect-locations`](#redirect)                 | comma-separated list of URIs            | Global   | `/.well-known/acme-challenge`    |
 | [`no-tls-redirect-locations`](#ssl-redirect)         | comma-separated list of URIs            | Global   | `/.well-known/acme-challenge`    |
 | [`oauth`](#oauth)                                    | "oauth2_proxy"                          | Path     |                                  |
-| [`oauth-headers`](#oauth)                            | `<header>:<var>,...`                    | Path     |                                  |
+| [`oauth-headers`](#oauth)                            | `<header>:<var>,...`                    | Path     | `X-Auth-Request-Email`           |
 | [`oauth-uri-prefix`](#oauth)                         | URI prefix                              | Path     |                                  |
 | [`original-forwarded-for-hdr`](#forwardfor)          | header name                             | Global   | `X-Original-Forwarded-For`       |
 | [`path-type`](#path-type)                            | path matching type                      | Path     | `begin`                          |
@@ -434,6 +435,7 @@ The table below describes all supported configuration keys.
 | [`peers-port`](#peers)                               | port number                             | Global   |                                  |
 | [`peers-table`](#peers)                              | stick-table declaration                 | Backend  |                                  |
 | [`peers-table-global`](#peers)                       | stick-table declaration                 | Global   |                                  |
+| [`prefer-same-node`](#prefer-same-node)              | [true\|false]                           | Backend  | `false`                          |
 | [`prometheus-port`](#bind-port)                      | port number                             | Global   |                                  |
 | [`proxy-body-size`](#proxy-body-size)                | size (bytes)                            | Path     | unlimited                        |
 | [`proxy-protocol`](#proxy-protocol)                  | [v1\|v2\|v2-ssl\|v2-ssl-cn]             | Backend  |                                  |
@@ -459,14 +461,14 @@ The table below describes all supported configuration keys.
 | [`server-alias-regex`](#server-alias)                | regex                                   | Host     |                                  |
 | [`service-upstream`](#service-upstream)              | [true\|false]                           | Backend  | `false`                          |
 | [`session-cookie-domain`](#affinity)                 | domain name                             | Backend  |                                  |
-| [`session-cookie-dynamic`](#affinity)                | [true\|false]                           | Backend  |                                  |
+| [`session-cookie-dynamic`](#affinity)                | [true\|false]                           | Backend  | `true`                           |
 | [`session-cookie-keywords`](#affinity)               | cookie options                          | Backend  | `indirect nocache httponly`      |
 | [`session-cookie-name`](#affinity)                   | cookie name                             | Backend  |                                  |
 | [`session-cookie-preserve`](#affinity)               | [true\|false]                           | Backend  | `false`                          |
 | [`session-cookie-shared`](#affinity)                 | [true\|false]                           | Backend  | `false`                          |
 | [`session-cookie-strategy`](#affinity)               | [insert\|prefix\|rewrite]               | Backend  |                                  |
 | [`session-cookie-value-strategy`](#affinity)         | [server-name\|pod-uid]                  | Backend  | `server-name`                    |
-| [`slots-min-free`](#dynamic-scaling)                 | minimum number of free slots            | Backend  | `0`                              |
+| [`slots-min-free`](#dynamic-scaling)                 | minimum number of free slots            | Backend  | `6`                              |
 | [`source-address-intf`](#source-address-intf)        | `<intf1>[,<intf2>...]`                  | Backend  |                                  |
 | [`ssl-always-add-https`](#ssl-always-add-https)      | [true\|false]                           | Host     | `false`                          |
 | [`ssl-always-follow-redirect`](#ssl-always-add-https) | [true\|false]                          | Host     | `true`                           |
@@ -474,7 +476,7 @@ The table below describes all supported configuration keys.
 | [`ssl-cipher-suites-backend`](#ssl-ciphers)          | colon-separated list                    | Backend  | [see description](#ssl-ciphers)  |
 | [`ssl-ciphers`](#ssl-ciphers)                        | colon-separated list                    | Host     | [see description](#ssl-ciphers)  |
 | [`ssl-ciphers-backend`](#ssl-ciphers)                | colon-separated list                    | Backend  | [see description](#ssl-ciphers)  |
-| [`ssl-dh-default-max-size`](#ssl-dh)                 | number                                  | Global   | `1024`                           |
+| [`ssl-dh-default-max-size`](#ssl-dh)                 | number                                  | Global   | `2048`                           |
 | [`ssl-dh-param`](#ssl-dh)                            | namespace/secret name                   | Global   | no custom DH param               |
 | [`ssl-engine`](#ssl-engine)                          | OpenSSL engine name and parameters      | Global   | no engine set                    |
 | [`ssl-fingerprint-lower`](#auth-tls)                 | [true\|false]                           | Backend  | `false`                          |
@@ -518,7 +520,7 @@ The table below describes all supported configuration keys.
 | [`use-haproxy-user`](#security)                      | [true\|false]                           | Global   | `false`                          |
 | [`use-proxy-protocol`](#proxy-protocol)              | [true\|false]                           | Frontend | `false`                          |
 | [`use-resolver`](#dns-resolvers)                     | resolver name                           | Backend  |                                  |
-| [`username`](#security)                              | haproxy user name                       | Global   | `haproxy`                        |
+| [`username`](#security)                              | haproxy user name                       | Global   |                                  |
 | [`var-namespace`](#var-namespace)                    | [true\|false]                           | Host     | `false`                          |
 | [`waf`](#waf)                                        | "modsecurity"                           | Path     |                                  |
 | [`waf-mode`](#waf)                                   | [deny\|detect]                          | Path     | `deny` (if waf is set)           |
@@ -866,7 +868,7 @@ Configuration examples:
 
 **Dependencies and port range**
 
-N42 Gateway uses [`auth-request.lua`](https://github.com/TimWolla/haproxy-auth-request) script, which in turn uses HAProxy Technologies' [`haproxy-lua-http`](https://github.com/haproxytech/haproxy-lua-http/) to perform the authentication request and wait for the response. The request is managed by an internal haproxy frontend/backend pair, which can be fine tuned with `auth-proxy`. The default value is `_front__auth:14415-14499`: `_front__auth` is the name of the frontend helper and `14415-14499` is an [unassigned TCP port range](https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.txt) that `haproxy-lua-http` uses to connect and send the authentication request. Requests to this proxy can be added to the log, see [`auth-log-format`](#log-format") configuration key.
+N42 Gateway uses [`auth-request.lua`](https://github.com/TimWolla/haproxy-auth-request) script, which in turn uses HAProxy Technologies' [`haproxy-lua-http`](https://github.com/haproxytech/haproxy-lua-http/) to perform the authentication request and wait for the response. The request is managed by an internal haproxy frontend/backend pair, which can be fine tuned with `auth-proxy`. The default value is `_front__auth__local:14415-14499`: `_front__auth__local` is the name of the frontend helper and `14415-14499` is an [unassigned TCP port range](https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.txt) that `haproxy-lua-http` uses to connect and send the authentication request. Requests to this proxy can be added to the log, see [`auth-log-format`](#log-format") configuration key.
 
 > [!NB] Auth External needs [`external-has-lua`](#external) enabled if running on an external haproxy deployment. The external haproxy needs Lua json module installed (Alpine's `lua-json4` package)
 
@@ -978,13 +980,19 @@ Configures how to name backend servers.
 
 ### Backend server ID
 
-| Configuration key          | Scope     | Default | Since   |
-|----------------------------|-----------|---------|---------|
-| `assign-backend-server-id` | `Backend` | `false` | `v0.13` |
+| Configuration key          | Scope     | Default   | Since   |
+|----------------------------|-----------|-----------|---------|
+| `assign-backend-server-id` | `Backend` | `false`   | `v0.13` |
+| `backend-server-id-source` | `Backend` | `pod-uid` | `v0.18` |
 
-When `true`, each backend server will receive an `id` in HAProxy config based on the Kubernetes UID of the pod backing it. When using a hash-based [`balance-algorithm`](#balance-algorithm) (for example `uri` or `source`) together with consistent hashing, this will maintain the stability of assignments when pods are added or removed — that is, a given URI component or source IP will mostly keep hashing to the same server. When this setting is `false`, an addition or deletion in the server list may disturb the hash assignments of some or all of the remaining servers.
+When `assign-backend-server-id` is `true`, each backend server will receive an `id` in HAProxy config based on the pod backing it. When using a hash-based [`balance-algorithm`](#balance-algorithm) (for example `uri` or `source`) together with consistent hashing, this will maintain the stability of assignments when pods are added or removed — that is, a given URI component or source IP will mostly keep hashing to the same server. When `assign-backend-server-id` is `false`, an addition or deletion in the server list may disturb the hash assignments of some or all of the remaining servers.
 
-If this option is enabled, adding or removing a server will cause a reload when [`dynamic-scaling`](#dynamic-scaling) is `Slots`, because ID cannot be dynamically updated. Dynamic scaling as `Add` does not have this limitation.
+If `assign-backend-server-id` is enabled, adding or removing a server will cause a reload when [`dynamic-scaling`](#dynamic-scaling) is `Slots`, because ID cannot be dynamically updated. Dynamic scaling as `Add` does not have this limitation.
+
+`backend-server-id-source` defines which pod attribute is hashed to create the `id`. It has no effect unless `assign-backend-server-id` is `true`.
+
+* `pod-uid`: Uses the Kubernetes UID of the pod. This is the default value. A pod that is deleted and recreated gets a new UID, so its `id` changes and some hash assignments move.
+* `pod-name`: Uses the name of the pod. A pod that is recreated with the same name keeps its `id`, so assignments stay put. This is meant for workloads with stable pod names, such as a StatefulSet. Pods of a Deployment get a new random name on every rollout, so this option brings no benefit there. N42 Gateway does not check the kind of the pod owner.
 
 ---
 
@@ -1398,7 +1406,7 @@ See also:
 
 | Configuration key        | Scope  | Default      | Since |
 |--------------------------|--------|--------------|-------|
-| `cors-allow-credentials` | `Path` | `true`       |       |
+| `cors-allow-credentials` | `Path` | `false`      |       |
 | `cors-allow-headers`     | `Path` | *see below*  |       |
 | `cors-allow-methods`     | `Path` | *see below*  |       |
 | `cors-allow-origin`      | `Path` | `*`          |       |
@@ -1414,9 +1422,9 @@ Since v0.17, N42 Gateway does not include CORS headers in case the request does 
 * `cors-enable`: Enable CORS if defined as `true`.
 * `cors-allow-origin`: Optional, defines a comma-separated list of `Origin` URLs that may access the resource. The expected syntax is `proto://subdomain.tld` followed by an optional `:portnumber`.
 * `cors-allow-origin-regex`: Optional, defines a space-separated list of the allowed `Origin` based on regex matching. Anchors are not included, so a strict match should use `^proto://subdomain\.tld$` syntax.
-* `cors-allow-methods`: Optional, configures `Access-Control-Allow-Methods` header which defines the allowed methods. Default value is `GET, PUT, POST, DELETE, PATCH, OPTIONS`.
+* `cors-allow-methods`: Optional, configures `Access-Control-Allow-Methods` header which defines the allowed methods. Default value is `GET, PUT, POST, DELETE, PATCH, OPTIONS`. Use `*` to allow all methods.
 * `cors-allow-headers`: Optional, configures `Access-Control-Allow-Headers` header which defines the allowed headers. Default value is `DNT,X-CustomHeader,Keep-Alive,User-Agent,X-Requested-With,If-Modified-Since,Cache-Control,Content-Type,Authorization`.
-* `cors-allow-credentials`: Optional, configures `Access-Control-Allow-Credentials` header which defines whether or not credentials (cookies, authorization headers or client certificates) should be exposed. Defaults to `true`.
+* `cors-allow-credentials`: Optional, configures `Access-Control-Allow-Credentials` header which defines whether or not credentials (cookies, authorization headers or client certificates) should be exposed. Defaults to `false`.
 * `cors-max-age`: Optional, configures `Access-Control-Max-Age` header which defines the time in seconds the result should be cached. Defaults to `86400` (1 day).
 * `cors-expose-headers`: Optional, configures `Access-Control-Expose-Headers` header which defines what headers are allowed to be passed through to the CORS application. Defaults to not add the header.
 
@@ -1715,7 +1723,7 @@ Configuration example:
 |---------------------------|-----------|---------|-------|
 | `health-check-addr`       | `Backend` |         | v0.8  |
 | `health-check-fall-count` | `Backend` |         | v0.8  |
-| `health-check-interval`   | `Backend` |         | v0.8  |
+| `health-check-interval`   | `Backend` | `2s`    | v0.8  |
 | `health-check-port`       | `Backend` |         | v0.8  |
 | `health-check-rise-count` | `Backend` |         | v0.8  |
 | `health-check-uri`        | `Backend` |         | v0.8  |
@@ -1725,10 +1733,10 @@ Controls server health checks on a per-backend basis.
 * `health-check-uri`: If specified, this changes the default TCP health into an HTTP health check.
 * `health-check-addr`: Defines the address for health checks. If omitted, the server addr will be used.
 * `health-check-port`: Defines the port for health checks. If omitted, the server port will be used.
-* `health-check-interval`: Defines the interval between health checks. The default value `2s` is used if omitted.
+* `health-check-interval`: Defines the interval between health checks. The default value `2s` is used if omitted or invalid. The value is an integer with a time suffix: `us`, `ms`, `s`, `m`, `h` or `d`. An empty value, `0`, or a negative integer disables health checks, and all the other `health-check-*` keys are ignored.
 * `health-check-rise-count`: The number of successful health checks that must occur before a server is marked operational. If omitted, the default value is 2.
 * `health-check-fall-count`: The number of failed health checks that must occur before a server is marked as dead. If omitted, the default value is 3.
-* `backend-check-interval`: Deprecated, use `health-check-interval` instead.
+* `backend-check-interval`: Deprecated, use `health-check-interval` instead. It is an alias with the same default and valid values, including the ones that disable health checks. `health-check-interval` has precedence if both are declared as annotations, or both in the global ConfigMap.
 
 See also:
 
@@ -2402,6 +2410,42 @@ See also:
 
 ---
 
+### Prefer same node
+
+| Configuration key  | Scope     | Default | Since |
+|--------------------|-----------|---------|-------|
+| `prefer-same-node` | `Backend` | `false` | v0.18 |
+
+Configures if the endpoints running in the same node of the controller should be
+preferred over the endpoints running in other nodes. This is useful when the controller
+runs as a DaemonSet and the backend has replicas spread over the same nodes: most of the
+requests are served without leaving the node, and all the other endpoints are preserved
+in the backend, along with their health checks, ready to receive the requests whenever
+the local ones are not available.
+
+The preference is implemented by changing the weight of the servers: the local endpoints
+are raised up to `256`, which is the maximum weight in HAProxy, and all the other
+endpoints are configured with weight `1`. This means that a small amount of the requests
+is still sent to the other nodes, about `1.5%` in a backend with one local and four
+remote endpoints. Weight is used instead of the `backup` server option because it can be
+dynamically updated, so changes in the endpoints continue to not need a reload.
+
+Some remarks about this configuration:
+
+* The node name of the controller is read from its own pod, so the `POD_NAME` and `POD_NAMESPACE` environment variables should be configured. The key is ignored if the node name cannot be found, eg when the controller is running out of the cluster.
+* A backend without ready endpoints in the same node of the controller is not changed.
+* Endpoints with weight `0`, eg draining or out of a [blue/green](#blue-green) balance, are not changed.
+* The proportion between the local endpoints, eg from a [blue/green](#blue-green) balance or the weight of Gateway API backend references, is preserved. The proportion between the endpoints of the other nodes is not.
+* Health checks are the only way to move the requests out of a failing local endpoint before Kubernetes removes it from the service. Consider configuring [`health-check-uri`](#health-check) if the default TCP based health check is not enough to identify a failure.
+* Should not be used with [`agent-check`](#agent-check) changing the weight of the servers.
+
+See also:
+
+* [`initial-weight`](#initial-weight) configuration key
+* [`health-check-uri`](#health-check) configuration key
+
+---
+
 ### Proxy body size
 
 | Configuration key | Scope  | Default | Since |
@@ -2782,7 +2826,7 @@ See also:
 
 | Configuration key         | Scope    | Default | Since |
 |---------------------------|----------|---------|-------|
-| `ssl-dh-default-max-size` | `Global` | `1024`  |       |
+| `ssl-dh-default-max-size` | `Global` | `2048`  |       |
 | `ssl-dh-param`            | `Global` |         |       |
 
 Configures Diffie-Hellman key exchange parameters.

@@ -23,6 +23,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -215,7 +216,7 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		configLog.Info("ignoring Ingress API resources - --watch-ingress is false")
 	}
 
-	var hasGateway, hasGatewayV1, hasGatewayB1, hasTCPRouteA2, hasTLSRouteV1, hasTLSRouteA2, hasGrantV1, hasGrantB1 bool
+	var hasGateway, hasGatewayV1, hasGatewayB1, hasTCPRouteV1, hasTCPRouteA2, hasTLSRouteV1, hasTLSRouteA2, hasGrantV1, hasGrantB1 bool
 	if opt.WatchGateway {
 		v1APIs, err := discovery.ServerResourcesForGroupVersion(gatewayv1.GroupVersion.String())
 		if ctrlclient.IgnoreNotFound(err) != nil {
@@ -242,6 +243,10 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		gwB1 := hasResources(v1beta1APIs, gwapis...)
 		if gwB1 {
 			configLog.Info("found custom resource definition for Gateway API v1beta1")
+		}
+		tcpV1 := hasResources(v1APIs, tcpapis...)
+		if tcpV1 {
+			configLog.Info("found custom resource definition for TCPRoute API v1")
 		}
 		tcpA2 := hasResources(v1alpha2APIs, tcpapis...)
 		if tcpA2 {
@@ -271,7 +276,8 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		hasGatewayV1 = gwV1
 		hasGatewayB1 = gwB1 && !hasGatewayV1
 		hasGateway = hasGatewayV1 || hasGatewayB1
-		hasTCPRouteA2 = tcpA2 && gw
+		hasTCPRouteV1 = tcpV1 && gw
+		hasTCPRouteA2 = tcpA2 && gw && !hasTCPRouteV1
 		hasTLSRouteV1 = tlsV1 && gw
 		hasTLSRouteA2 = tlsA2 && gw && !hasTLSRouteV1
 		hasGrantV1 = grantV1 && gw
@@ -312,7 +318,7 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		Name:      os.Getenv("POD_NAME"),
 	}
 
-	controllerPodSelector, err := getControllerPodSelector(ctx, configLog, client, controllerPod)
+	controllerPodSelector, controllerNodeName, err := getControllerPod(ctx, configLog, client, controllerPod)
 	if err != nil {
 		return nil, fmt.Errorf("error getting controller pod selector: %w", err)
 	}
@@ -419,18 +425,18 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		configLog.Info("watching for global config options - --configmap was defined", "configmap", opt.ConfigMap)
 	}
 
-	var reloadConfigMaps []string
+	reloadConfigMaps := make(map[string]string)
 	for _, entry := range strings.Split(opt.ReloadOnConfigMapChange, ",") {
 		entry = strings.TrimSpace(entry)
 		if entry == "" {
 			continue
 		}
-		ns, name, err := cache.SplitMetaNamespaceKey(entry)
-		if err != nil || ns == "" || name == "" {
-			return nil, fmt.Errorf("--reload-on-configmap-change entry %q must be in namespace/name format", entry)
+		name, dir, err := parseReloadConfigMap(entry)
+		if err != nil {
+			return nil, err
 		}
-		reloadConfigMaps = append(reloadConfigMaps, entry)
-		configLog.Info("will reload HAProxy on configmap change", "configmap", entry)
+		reloadConfigMaps[name] = dir
+		configLog.Info("will reload HAProxy on configmap change", "configmap", name, "mount-dir", dir)
 	}
 
 	if opt.DefaultSvc != "" {
@@ -578,6 +584,7 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		ConfigurationClass:       opt.ConfigurationClass,
 		ConnectionTimeout:        opt.ConnectionTimeout,
 		ControllerName:           controllerName,
+		ControllerNodeName:       controllerNodeName,
 		ControllerPod:            controllerPod,
 		ControllerPodSelector:    controllerPodSelector,
 		DefaultDirCACerts:        defaultDirCACerts,
@@ -603,6 +610,7 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		HasIPv4:                  hasIPv4,
 		HasIPv6:                  hasIPv6,
 		HasTCPRouteA2:            hasTCPRouteA2,
+		HasTCPRouteV1:            hasTCPRouteV1,
 		HasTLSRouteA2:            hasTLSRouteA2,
 		HasTLSRouteV1:            hasTLSRouteV1,
 		HealthzAddr:              healthz,
@@ -754,16 +762,18 @@ func hasResources(apis *metav1.APIResourceList, resources ...string) bool {
 	return true
 }
 
-func getControllerPodSelector(ctx context.Context, configLog logr.Logger, client kubernetes.Interface, controllerPod types.NamespacedName) (labels.Selector, error) {
+// getControllerPod returns the selector of the controller pods, and
+// also the name of the node where this controller is running.
+func getControllerPod(ctx context.Context, configLog logr.Logger, client kubernetes.Interface, controllerPod types.NamespacedName) (labels.Selector, string, error) {
 	if controllerPod.Name == "" || controllerPod.Namespace == "" {
 		// a missing selector is fine, everyone that needs it
 		// (status, peers) should validate on config processing.
-		return nil, nil
+		return nil, "", nil
 	}
 
 	pod, err := client.CoreV1().Pods(controllerPod.Namespace).Get(ctx, controllerPod.Name, metav1.GetOptions{})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	var owner *metav1.OwnerReference
@@ -801,7 +811,7 @@ func getControllerPodSelector(ctx context.Context, configLog logr.Logger, client
 			var err error
 			podSelector, err = metav1.LabelSelectorAsSelector(labelSelector)
 			if err != nil {
-				return nil, fmt.Errorf("error parsing controller pod selector: %w", err)
+				return nil, "", fmt.Errorf("error parsing controller pod selector: %w", err)
 			}
 		}
 	} else {
@@ -822,7 +832,7 @@ func getControllerPodSelector(ctx context.Context, configLog logr.Logger, client
 
 	configLog.Info("controller pod selector configured", "selector", podSelector.String(), "namespace", controllerPod.Namespace)
 
-	return podSelector, nil
+	return podSelector, pod.Spec.NodeName, nil
 }
 
 func readIPModeFromNode(ctx context.Context, client *kubernetes.Clientset, controllerPod types.NamespacedName) (hasIPv4, hasIPv6 bool, err error) {
@@ -887,6 +897,29 @@ func parseIP(ipAddr string) (v4, v6 bool) {
 	return false, false
 }
 
+// parseReloadConfigMap parses an entry of --reload-on-configmap-change in the
+// namespace/name[=/mount/dir] format. The optional mount dir is the directory
+// where the ConfigMap is mounted in the controller container.
+func parseReloadConfigMap(entry string) (name, dir string, err error) {
+	name, dir, hasDir := strings.Cut(entry, "=")
+	ns, cmName, err := cache.SplitMetaNamespaceKey(name)
+	if err != nil || ns == "" || cmName == "" {
+		return "", "", fmt.Errorf("--reload-on-configmap-change entry %q must be in namespace/name[=/mount/dir] format", entry)
+	}
+	if !hasDir {
+		return name, "", nil
+	}
+	if !filepath.IsAbs(dir) {
+		return "", "", fmt.Errorf("--reload-on-configmap-change entry %q must have an absolute path as the mount dir", entry)
+	}
+	if stat, err := os.Stat(dir); err != nil {
+		return "", "", fmt.Errorf("--reload-on-configmap-change entry %q has an invalid mount dir: %w", entry, err)
+	} else if !stat.IsDir() {
+		return "", "", fmt.Errorf("--reload-on-configmap-change entry %q has a mount dir that is not a directory", entry)
+	}
+	return name, dir, nil
+}
+
 // Config ...
 type Config struct {
 	AcmeCheckPeriod          time.Duration
@@ -904,6 +937,7 @@ type Config struct {
 	ConfigurationClass       string
 	ConnectionTimeout        time.Duration
 	ControllerName           string
+	ControllerNodeName       string
 	ControllerPod            types.NamespacedName
 	ControllerPodSelector    labels.Selector
 	DefaultDirCerts          string
@@ -929,6 +963,7 @@ type Config struct {
 	HasIPv4                  bool
 	HasIPv6                  bool
 	HasTCPRouteA2            bool
+	HasTCPRouteV1            bool
 	HasTLSRouteA2            bool
 	HasTLSRouteV1            bool
 	HealthzAddr              string
@@ -947,7 +982,7 @@ type Config struct {
 	PublishService           string
 	RateLimitUpdate          float64
 	ReadyzURL                string
-	ReloadConfigMaps         []string
+	ReloadConfigMaps         map[string]string
 	ReloadInterval           time.Duration
 	ReloadRetry              time.Duration
 	ReloadStrategy           string

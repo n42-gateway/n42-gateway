@@ -3,6 +3,10 @@
 * [Major improvements](#major-improvements)
 * [Upgrade notes - read before upgrade from v0.16!](#upgrade-notes)
 * [Contributors](#contributors)
+* [v0.17.0](#v0170)
+  * [Reference](#reference-r0)
+  * [Release notes](#release-notes-r0)
+  * [Fixes and Improvements](#fixes-and-improvements-r0)
 * [v0.17.0-beta.3](#v0170-beta3)
   * [Reference](#reference-b3)
   * [Release notes](#release-notes-b3)
@@ -82,6 +86,36 @@ A refactor was made on internal HAProxy model to support multiple HTTP(S) fronte
 * Silvio Knizek ([killermoehre](https://github.com/killermoehre))
 * Vladimir Kozhukalov ([kozhukalov](https://github.com/kozhukalov))
 * wzhiana ([wzhiana](https://github.com/wzhiana))
+
+# v0.17.0
+
+## Reference (r0)
+
+* Changelog and release notes: [v0.17.0](https://github.com/n42-gateway/n42-gateway/blob/master/CHANGELOG/CHANGELOG-v0.17.md#v0170)
+* Release date: `2026-11-30`
+* Helm chart: `--version 0.17.0`
+* Image (GHCR): `ghcr.io/n42-gateway/n42-gateway:v0.17.0`
+* Image (Quay): `quay.io/n42-gateway/n42-gateway:v0.17.0`
+* Embedded HAProxy version: `3.0.31`
+* GitHub release: `https://github.com/n42-gateway/n42-gateway/releases/tag/v0.17.0`
+
+## Release notes (r0)
+
+This is the first General Availability version of N42 Gateway. It is binary equivalent to `v0.17.0-beta.3`, changing only the new page for the [Release Schedule](https://n42-gateway.github.io/v0.17/docs/release-schedule/).
+
+v0.17 highlights include:
+
+* Branding change: now HAProxy Ingress is N42 Gateway, the rename is intended to reduce confusion between projects and commercial products from HAProxy Technologies. More about the rename in this [blog post](https://joaomora.is/articles/2026/introducing-n42-gateway/).
+* HAProxy update: as always happens on minor versions, the embedded HAProxy version is being updated - v0.17 uses HAProxy 3.0. A newer HAProxy version can always be configured via the External HAProxy configuration, more about it in the [External HAProxy documentation page](https://n42-gateway.github.io/examples/external-haproxy/).
+* Gateway API: v0.17 is the first HAProxy Ingress / N42 Gateway compliant with Gateway API - it passes the HTTP and TLS conformance tests.
+* Multiple HTTP(S) frontends: now the controller has the ability to configure more listening HTTP and HTTPS ports on a single configuration. This is a pre-requisite for Gateway API conformance, also implemented for the Ingress API. More about multi HTTP and HTTPs frontends in the [HTTP Frontends documentation](https://n42-gateway.github.io/v0.17/docs/configuration/keys/#http-frontends).
+* `add server` and `del server` runtime API: Backend servers can be dynamically added and removed, avoiding the need of pre-configured backend server slots. More about the new runtime API call support in the [Dynamic Scaling documentation](https://n42-gateway.github.io/v0.17/docs/configuration/keys/#dynamic-scaling).
+
+## Fixes and improvements (r0)
+
+New fixes and improvements since `v0.17.0-beta.3`:
+
+* docs: release schedule [3c8a31e](https://github.com/n42-gateway/n42-gateway/commit/3c8a31efff1ece6aea54d566bc4520c3045fdfe8) (Joao Morais)
 
 # v0.17.0-beta.3
 

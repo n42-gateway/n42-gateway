@@ -98,6 +98,7 @@ metadata:
     n42-gateway.github.io/waf: "modsecurity"
   name: echo
 spec:
+  ingressClassName: n42
   rules:
   - host: echo.domain
     http:

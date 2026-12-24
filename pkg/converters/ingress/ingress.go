@@ -589,7 +589,9 @@ func (c *converter) syncIngressHTTP(source *annotations.Source, ing *networking.
 
 func (c *converter) syncMissingFrontends(f *frontend) {
 	var https *hatypes.Frontend
-	for hostname, host := range f.hosts {
+	// sorted hostnames keep path IDs stable, avoiding unnecessary reloads
+	for _, hostname := range slices.Sorted(maps.Keys(f.hosts)) {
+		host := f.hosts[hostname]
 		addPaths := func(h *hatypes.Host) {
 			for _, srcpath := range host.paths {
 				dstpath := h.AddPath(srcpath.Backend, srcpath.Path(), srcpath.Match())
@@ -1051,6 +1053,18 @@ func (c *converter) syncBackendEndpointHashes(backend *hatypes.Backend) {
 		return ep1.TargetRef < ep2.TargetRef
 	})
 
+	// pod-name hashes the pod name instead of its UID, so the ID survives pod recreation
+	// when names are stable, e.g. StatefulSet pods.
+	var usePodName bool
+	idSource := mapper.Get(ingtypes.BackBackendServerIDSource)
+	switch idSource.Value {
+	case "pod-name":
+		usePodName = true
+	case "pod-uid", "":
+	default:
+		c.logger.Warn("invalid backend-server-id-source '%s' on %s, using 'pod-uid' instead", idSource.Value, idSource.Source)
+	}
+
 	usedPUIDS := map[uint32]struct{}{}
 	for _, ep := range eps {
 		if ep.TargetRef == "" {
@@ -1061,7 +1075,11 @@ func (c *converter) syncBackendEndpointHashes(backend *hatypes.Backend) {
 		pod, err := c.cache.GetPod(ep.TargetRef)
 		if err == nil {
 			hasher := fnv.New32a()
-			hasher.Write([]byte(pod.UID))
+			if usePodName {
+				hasher.Write([]byte(pod.Name))
+			} else {
+				hasher.Write([]byte(pod.UID))
+			}
 			// We get a uint32, but haproxy uses an int32 and insists on it being nonnegative,
 			// so truncate to 31 bits.
 			hash = hasher.Sum32() & 0x7fffffff
@@ -1109,11 +1127,13 @@ func (c *converter) addEndpoints(svc *api.Service, svcPort *api.ServicePort, bac
 		return err
 	}
 	for _, addr := range ready {
-		backend.AcquireEndpoint(addr.IP, addr.Port, addr.TargetRef)
+		ep := backend.AcquireEndpoint(addr.IP, addr.Port, addr.TargetRef)
+		ep.NodeName = addr.NodeName
 	}
 	if c.haproxy.Global().DrainSupport.Drain {
 		for _, addr := range notReady {
 			ep := backend.AcquireEndpoint(addr.IP, addr.Port, addr.TargetRef)
+			ep.NodeName = addr.NodeName
 			ep.Weight = 0
 		}
 		pods, err := c.cache.GetTerminatingPods(svc,
@@ -1125,6 +1145,7 @@ func (c *converter) addEndpoints(svc *api.Service, svcPort *api.ServicePort, bac
 			targetPort := convutils.FindContainerPort(pod, svcPort)
 			if targetPort > 0 {
 				ep := backend.AcquireEndpoint(pod.Status.PodIP, targetPort, pod.Namespace+"/"+pod.Name)
+				ep.NodeName = pod.Spec.NodeName
 				ep.Weight = 0
 			} else {
 				c.logger.Warn("skipping endpoint %s of service %s/%s: port '%s' was not found",

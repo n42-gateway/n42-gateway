@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,6 +66,54 @@ func TestIntegrationControllerOptions(t *testing.T) {
 		cm.Data["payload"] = "v2"
 		require.NoError(t, f.Client().Update(ctx, &cm))
 
+		require.EventuallyWithT(t, func(collect *assert.CollectT) {
+			assert.NotEqual(collect, pidBefore, f.HAProxyPid(t))
+		}, framework.CommonTimeout, framework.CommonInterval)
+	})
+
+	t.Run("should wait for the mounted configmap files", func(t *testing.T) {
+		const cmNamespace = "default"
+		const cmName = "reload-mounted"
+		const cmKey = "payload"
+
+		// mountDir emulates the volume of the ConfigMap, whose files
+		// Kubernetes updates some time after the ConfigMap is changed.
+		mountDir := t.TempDir()
+		mountFile := filepath.Join(mountDir, cmKey)
+		require.NoError(t, os.WriteFile(mountFile, []byte("v1"), 0644))
+
+		f := framework.NewFramework(ctx, t,
+			options.OptOverride(func(opt *config.Options) {
+				opt.ReloadOnConfigMapChange = cmNamespace + "/" + cmName + "=" + mountDir
+			}),
+		)
+
+		cm := corev1.ConfigMap{}
+		cm.Namespace = cmNamespace
+		cm.Name = cmName
+		cm.Data = map[string]string{cmKey: "v1"}
+		require.NoError(t, f.Client().Create(ctx, &cm))
+		t.Cleanup(func() {
+			del := corev1.ConfigMap{}
+			del.Namespace = cmNamespace
+			del.Name = cmName
+			assert.NoError(t, client.IgnoreNotFound(f.Client().Delete(ctx, &del)))
+		})
+
+		f.StartController(ctx, t)
+		pidBefore := f.HAProxyPid(t)
+
+		require.NoError(t, f.Client().Get(ctx, client.ObjectKeyFromObject(&cm), &cm))
+		cm.Data[cmKey] = "v2"
+		require.NoError(t, f.Client().Update(ctx, &cm))
+
+		// should not reload while the mounted file still has the old content
+		for range 5 {
+			time.Sleep(framework.CommonInterval)
+			require.Equal(t, pidBefore, f.HAProxyPid(t))
+		}
+
+		require.NoError(t, os.WriteFile(mountFile, []byte("v2"), 0644))
 		require.EventuallyWithT(t, func(collect *assert.CollectT) {
 			assert.NotEqual(collect, pidBefore, f.HAProxyPid(t))
 		}, framework.CommonTimeout, framework.CommonInterval)
@@ -310,7 +359,6 @@ func TestIntegrationIngress(t *testing.T) {
 			rewrote   string
 			skipBegin bool
 			skipExact bool
-			redir     bool
 		}{
 			"classic-doc-test01": {strPath: "/abc", rewrite: "/", reqPath: "/abc", rewrote: "/"},
 			"classic-doc-test02": {strPath: "/abc", rewrite: "/", reqPath: "/abc/", rewrote: "/", skipExact: true},
@@ -333,8 +381,8 @@ func TestIntegrationIngress(t *testing.T) {
 			"str-test09": {strPath: "/app", rewrite: "/v1", reqPath: "/app/", rewrote: "/v1/", skipExact: true},
 			"str-test10": {strPath: "/app", rewrite: "/v1", reqPath: "/app/sub", rewrote: "/v1/sub", skipExact: true},
 			"str-test11": {strPath: "/app", rewrite: "/v1/", reqPath: "/app", rewrote: "/v1/"},
-			"str-test12": {strPath: "/app", rewrite: "/v1/", reqPath: "/app/", skipExact: true, redir: true},    // /v1//
-			"str-test13": {strPath: "/app", rewrite: "/v1/", reqPath: "/app/sub", skipExact: true, redir: true}, // /v1//sub
+			"str-test12": {strPath: "/app", rewrite: "/v1/", reqPath: "/app/", rewrote: "/v1//", skipExact: true},
+			"str-test13": {strPath: "/app", rewrite: "/v1/", reqPath: "/app/sub", rewrote: "/v1//sub", skipExact: true},
 			// "str-test14": {strPath: "/app/", rewrite: "/", reqPath: "/app", rewrote: "/", skipExact: true, skipBegin: true}, // TODO Prefix should pass, missing split per path type
 			"str-test15": {strPath: "/app/", rewrite: "/", reqPath: "/app/", rewrote: "/"},
 			"str-test16": {strPath: "/app/", rewrite: "/", reqPath: "/app/sub", rewrote: "/sub", skipExact: true},
@@ -352,9 +400,9 @@ func TestIntegrationIngress(t *testing.T) {
 			"regex-test04": {regexPath: "/(.+)", rewrite: "/v1/\\1", reqPath: "/app/sub", rewrote: "/v1/app/sub"},
 			"regex-test05": {regexPath: "/(.+)", rewrite: "/v1/\\1", reqPath: "/app/sub/", rewrote: "/v1/app/sub/"},
 			"regex-test06": {regexPath: "/(.+)", rewrite: "/\\1/v1", reqPath: "/app", rewrote: "/app/v1"},
-			"regex-test07": {regexPath: "/(.+)", rewrite: "/\\1/v1", reqPath: "/app/", redir: true}, // /app//v1
+			"regex-test07": {regexPath: "/(.+)", rewrite: "/\\1/v1", reqPath: "/app/", rewrote: "/app//v1"},
 			"regex-test08": {regexPath: "/(.+)", rewrite: "/\\1/v1", reqPath: "/app/sub", rewrote: "/app/sub/v1"},
-			"regex-test09": {regexPath: "/(.+)", rewrite: "/\\1/v1", reqPath: "/app/sub/", redir: true}, // /app/sub//v1
+			"regex-test09": {regexPath: "/(.+)", rewrite: "/\\1/v1", reqPath: "/app/sub/", rewrote: "/app/sub//v1"},
 			"regex-test10": {regexPath: "/(.+)/(.*)", rewrite: "/v1/\\1/\\2", reqPath: "/app/", rewrote: "/v1/app/"},
 			"regex-test11": {regexPath: "/(.+)/(.*)", rewrite: "/v1/\\1/\\2", reqPath: "/app/sub", rewrote: "/v1/app/sub"},
 			"regex-test12": {regexPath: "/(.+)/(.*)", rewrite: "/v1/\\1/\\2", reqPath: "/app/sub/", rewrote: "/v1/app/sub/"},
@@ -371,7 +419,7 @@ func TestIntegrationIngress(t *testing.T) {
 			"regex-test23": {regexPath: "/([^/]+)(/.*)?", rewrite: "/\\1/v1\\2", reqPath: "/app/sub/", rewrote: "/app/v1/sub/"},
 		}
 
-		req := func(t *testing.T, pathType, ingPath, rewrite, reqPath, rewrote string, redir bool) {
+		req := func(t *testing.T, pathType, ingPath, rewrite, reqPath, rewrote string) {
 			svc := f.CreateService(ctx, t, httpServerPort)
 			_, hostname := f.CreateIngress(ctx, t, svc,
 				options.CustomObject(func(o client.Object) {
@@ -383,17 +431,9 @@ func TestIntegrationIngress(t *testing.T) {
 				options.AddConfigKeyAnnotation(ingtypes.BackPathType, pathType),
 			)
 			code := []int{http.StatusOK}
-			if redir {
-				// status code found on go server implementations in case of a non normalized path
-				code = []int{http.StatusMovedPermanently, http.StatusTemporaryRedirect}
-			}
 			res := f.Request(ctx, t, http.MethodGet, hostname, reqPath, options.ExpectResponseCode(code...))
-			if redir {
-				assert.False(t, res.EchoResponse.Parsed)
-			} else {
-				assert.True(t, res.EchoResponse.Parsed)
-				assert.Equal(t, rewrote, res.EchoResponse.Path)
-			}
+			assert.True(t, res.EchoResponse.Parsed)
+			assert.Equal(t, rewrote, res.EchoResponse.Path)
 		}
 
 		for name, test := range testCases {
@@ -409,14 +449,14 @@ func TestIntegrationIngress(t *testing.T) {
 						}
 						t.Run(pathType, func(t *testing.T) {
 							t.Parallel()
-							req(t, pathType, test.strPath, test.rewrite, test.reqPath, test.rewrote, test.redir)
+							req(t, pathType, test.strPath, test.rewrite, test.reqPath, test.rewrote)
 						})
 					}
 				} else {
 					pathType := "regex"
 					t.Run(pathType, func(t *testing.T) {
 						t.Parallel()
-						req(t, pathType, test.regexPath, test.rewrite, test.reqPath, test.rewrote, test.redir)
+						req(t, pathType, test.regexPath, test.rewrite, test.reqPath, test.rewrote)
 					})
 				}
 			})
@@ -1870,11 +1910,12 @@ func TestIntegrationGateway(t *testing.T) {
 					listenerPort := framework.RandomPort()
 					gw := f.CreateGatewayV1(ctx, t, gc, options.Listener("tcpserver", gatewayv1.TCPProtocolType, listenerPort, nil))
 					svc := f.CreateService(ctx, t, tcpServerPort)
-					_ = f.CreateTCPRouteA2(ctx, t, gw, svc)
+					route := f.CreateTCPRouteA2(ctx, t, gw, svc)
 					res1 := f.TCPRequest(ctx, t, listenerPort, "ping")
 					assert.Equal(t, "ping", res1)
 					res2 := f.TCPRequest(ctx, t, listenerPort, "reply")
 					assert.Equal(t, "reply", res2)
+					f.RequireRouteAccepted(ctx, t, route)
 				})
 
 				t.Run("expose TLSRoute", func(t *testing.T) {
@@ -1933,11 +1974,12 @@ func TestIntegrationGateway(t *testing.T) {
 					listenerPort := framework.RandomPort()
 					gw := f.CreateGatewayV1(ctx, t, gc, options.Listener("tcpserver", gatewayv1.TCPProtocolType, listenerPort, nil))
 					svc := f.CreateService(ctx, t, tcpServerPort)
-					_ = f.CreateTCPRouteA2(ctx, t, gw, svc)
+					route := f.CreateTCPRouteA2(ctx, t, gw, svc)
 					res1 := f.TCPRequest(ctx, t, listenerPort, "ping")
 					assert.Equal(t, "ping", res1)
 					res2 := f.TCPRequest(ctx, t, listenerPort, "reply")
 					assert.Equal(t, "reply", res2)
+					f.RequireRouteAccepted(ctx, t, route)
 				})
 
 				t.Run("expose TLSRoute", func(t *testing.T) {
@@ -2060,6 +2102,65 @@ func TestIntegrationGateway(t *testing.T) {
 
 					restls := req(hostnametls)
 					assert.Equal(t, "gw-v1-https", restls.EchoResponse.ServerName)
+				})
+			})
+		}
+	})
+
+	t.Run("v170-v1", func(t *testing.T) {
+		for _, channel := range channels {
+			t.Run(channel, func(t *testing.T) {
+				f := framework.NewFramework(ctx, t,
+					options.CRDs("gateway-api-v170-v1-"+channel),
+					options.OptOverride(func(opt *config.Options) {
+						opt.WatchIngress = false
+					}),
+				)
+				f.StartController(ctx, t)
+
+				httpServerPort := f.CreateHTTPServer(ctx, t, "gw-v1-http")
+				tcpServerPort := f.CreateTCPServer(ctx, t)
+				gc := f.CreateGatewayClassV1(ctx, t)
+
+				t.Run("hello world", func(t *testing.T) {
+					t.Parallel()
+					gw := f.CreateGatewayV1(ctx, t, gc)
+					svc := f.CreateService(ctx, t, httpServerPort)
+					_, hostname := f.CreateHTTPRouteV1(ctx, t, gw, svc)
+					res := f.Request(ctx, t, http.MethodGet, hostname, "/", options.ExpectResponseCode(http.StatusOK))
+					assert.True(t, res.EchoResponse.Parsed)
+					assert.Equal(t, "http", res.EchoResponse.ReqHeaders["x-forwarded-proto"])
+				})
+
+				t.Run("expose TCPRoute", func(t *testing.T) {
+					t.Parallel()
+					listenerPort := framework.RandomPort()
+					gw := f.CreateGatewayV1(ctx, t, gc, options.Listener("tcpserver", gatewayv1.TCPProtocolType, listenerPort, nil))
+					svc := f.CreateService(ctx, t, tcpServerPort)
+					route := f.CreateTCPRouteV1(ctx, t, gw, svc)
+					res1 := f.TCPRequest(ctx, t, listenerPort, "ping")
+					assert.Equal(t, "ping", res1)
+					res2 := f.TCPRequest(ctx, t, listenerPort, "reply")
+					assert.Equal(t, "reply", res2)
+					f.RequireRouteAccepted(ctx, t, route)
+				})
+
+				// The experimental channel serves TCPRoute at both v1 and v1alpha2. The
+				// controller reads it at v1 only, including routes created at v1alpha2.
+				t.Run("expose TCPRoute created at v1alpha2", func(t *testing.T) {
+					if channel == channelStandard {
+						t.Skip("TCPRoute v1alpha2 is not served by standard channel")
+					}
+					t.Parallel()
+					listenerPort := framework.RandomPort()
+					gw := f.CreateGatewayV1(ctx, t, gc, options.Listener("tcpserver", gatewayv1.TCPProtocolType, listenerPort, nil))
+					svc := f.CreateService(ctx, t, tcpServerPort)
+					route := f.CreateTCPRouteA2(ctx, t, gw, svc)
+					res1 := f.TCPRequest(ctx, t, listenerPort, "ping")
+					assert.Equal(t, "ping", res1)
+					res2 := f.TCPRequest(ctx, t, listenerPort, "reply")
+					assert.Equal(t, "reply", res2)
+					f.RequireRouteAccepted(ctx, t, route)
 				})
 			})
 		}

@@ -13,7 +13,7 @@ description: >
 The following steps configure the Kubernetes cluster and N42 Gateway to read and parse Gateway API resources:
 
 * Manually install the Gateway API CRDs, see instructions in the Gateway API [documentation](https://gateway-api.sigs.k8s.io/guides/getting-started/#installing-gateway-api)
-    > Use the experimental channel if need the TCPRoute API, all the other APIs are on the standard channel
+    > TLSRoute and TCPRoute are on the standard channel since Gateway API v1.5.0 and v1.6.0 respectively. On older versions, use the experimental channel if you need them
 * [Install]({{% relref "/docs/getting-started" %}}) or restart the controller
 
 See below the [getting started steps](#getting-started).
@@ -161,10 +161,10 @@ Follow the steps below to expose the echoserver service from the [Getting Starte
     ```
 
 * Create a TCPRoute with the following content:
-    > TCPRoutes configure the target services.
+    > TCPRoutes configure the target services. Use `gateway.networking.k8s.io/v1alpha2` instead if the installed Gateway API CRDs are older than v1.6.0.
 
     ```yaml
-    apiVersion: gateway.networking.k8s.io/v1alpha2
+    apiVersion: gateway.networking.k8s.io/v1
     kind: TCPRoute
     metadata:
       name: redis

@@ -29,7 +29,7 @@ grafana:
   adminPassword: prom-operator
   ingress:
     enabled: true
-    ingressClassName: haproxy
+    ingressClassName: n42
     hosts:
     - grafana.192.168.0.11.nip.io
     tls:
@@ -146,7 +146,7 @@ kubectl --namespace default create deploy dory --image jcmoraisjr/dory
 kubectl --namespace default scale deploy dory --replicas=4
 kubectl --namespace default expose deploy dory --port 8000
 kubectl --namespace default create ingress dory\
-  --class=haproxy\
+  --class=n42\
   --annotation n42-gateway.github.io/ssl-redirect=false\
   --rule="dory.localdomain/*=dory:8000,tls=dory"
 ```
