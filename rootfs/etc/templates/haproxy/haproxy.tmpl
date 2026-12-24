@@ -547,8 +547,12 @@ backend {{ $backend.ID }}
 {{- end }}
 
 {{- with $backend.Redirect }}
-{{- if or .Scheme .Hostname .Path .Port .Code }}
-    http-request redirect location {{ with .Scheme }}{{ . }}:{{ end }}//{{ with .Hostname }}{{ . }}{{ else }}%[var(req.host)]{{ end }}{{ with .Port }}:{{ . }}{{ end }}{{ with .Path }}{{ . }}{{ else }}%[pathq]{{ end }} code {{ with .Code }}{{ . }}{{ else }}302{{ end }}
+{{- $redirectPath := .PathFormat }}
+{{- if or .Scheme .Hostname $redirectPath .Port .Code }}
+{{- if $redirectPath }}
+    http-request set-path {{ $redirectPath | haquote }}
+{{- end }}
+    http-request redirect location {{ with .Scheme }}{{ . }}:{{ end }}//{{ with .Hostname }}{{ . }}{{ else }}%[var(req.host)]{{ end }}{{ with .Port }}:{{ . }}{{ end }}%[pathq] code {{ with .Code }}{{ . }}{{ else }}302{{ end }}
 {{- end }}
 {{- end }}
 

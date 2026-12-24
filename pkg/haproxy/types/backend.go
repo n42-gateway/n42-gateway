@@ -523,3 +523,47 @@ func (ep *TCPEndpoint) String() string {
 func (p *Path) String() string {
 	return fmt.Sprintf("%+v", *p)
 }
+
+// PathFormat returns the path of the redirect as a HAProxy log-format string,
+// or an empty string if the path of the request should be preserved.
+func (r *BackendRedirect) PathFormat() string {
+	if r.Path == "" && r.PathPrefix == "" {
+		return ""
+	}
+	path := escapeRedirectPath(r.Path)
+	if r.PathPrefix == "" {
+		return path
+	}
+	// a prefix matches full path elements, its trailing slash should be ignored
+	path = strings.TrimRight(path, "/")
+	skip := len(strings.TrimRight(r.PathPrefix, "/"))
+	if path == "" {
+		// skips also the slash after the prefix, this ensures
+		// that the path has a slash if there is nothing else left
+		path = "/"
+		skip++
+	}
+	return fmt.Sprintf("%s%%[path,bytes(%d)]", path, skip)
+}
+
+// escapeRedirectPath ensures that path starts with a slash, doesn't have
+// chars that are invalid in a header or in the HAProxy configuration file,
+// and that `%` isn't read as the start of a log-format variable.
+func escapeRedirectPath(path string) string {
+	var sb strings.Builder
+	if !strings.HasPrefix(path, "/") {
+		sb.WriteByte('/')
+	}
+	for i := range len(path) {
+		c := path[i]
+		switch {
+		case c == '%':
+			sb.WriteString("%%")
+		case c <= ' ' || c >= 0x7f:
+			fmt.Fprintf(&sb, "%%%%%02X", c)
+		default:
+			sb.WriteByte(c)
+		}
+	}
+	return sb.String()
+}

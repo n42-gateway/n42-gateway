@@ -851,9 +851,12 @@ type BackendLimit struct {
 type BackendRedirect struct {
 	Scheme   string
 	Hostname string
-	Path     string
-	Port     int
-	Code     int
+	// Path replaces the whole path of the request,
+	// or only PathPrefix if it is not empty.
+	Path       string
+	PathPrefix string
+	Port       int
+	Code       int
 }
 
 // AccessConfig ...
