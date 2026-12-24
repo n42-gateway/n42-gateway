@@ -385,7 +385,7 @@ The table below describes all supported configuration keys.
 | [`headers`](#headers)                                | multiline header:value pair             | Backend  |                                  |
 | [`health-check-addr`](#health-check)                 | address for health checks               | Backend  |                                  |
 | [`health-check-fall-count`](#health-check)           | number of failures                      | Backend  |                                  |
-| [`health-check-interval`](#health-check)             | time with suffix                        | Backend  |                                  |
+| [`health-check-interval`](#health-check)             | time with suffix                        | Backend  | `2s`                             |
 | [`health-check-port`](#health-check)                 | port for health checks                  | Backend  |                                  |
 | [`health-check-rise-count`](#health-check)           | number of successes                     | Backend  |                                  |
 | [`health-check-uri`](#health-check)                  | uri for http health checks              | Backend  |                                  |
@@ -1723,7 +1723,7 @@ Configuration example:
 |---------------------------|-----------|---------|-------|
 | `health-check-addr`       | `Backend` |         | v0.8  |
 | `health-check-fall-count` | `Backend` |         | v0.8  |
-| `health-check-interval`   | `Backend` |         | v0.8  |
+| `health-check-interval`   | `Backend` | `2s`    | v0.8  |
 | `health-check-port`       | `Backend` |         | v0.8  |
 | `health-check-rise-count` | `Backend` |         | v0.8  |
 | `health-check-uri`        | `Backend` |         | v0.8  |
@@ -1733,10 +1733,10 @@ Controls server health checks on a per-backend basis.
 * `health-check-uri`: If specified, this changes the default TCP health into an HTTP health check.
 * `health-check-addr`: Defines the address for health checks. If omitted, the server addr will be used.
 * `health-check-port`: Defines the port for health checks. If omitted, the server port will be used.
-* `health-check-interval`: Defines the interval between health checks. The default value `2s` is used if omitted.
+* `health-check-interval`: Defines the interval between health checks. The default value `2s` is used if omitted or invalid. The value is an integer with a time suffix: `us`, `ms`, `s`, `m`, `h` or `d`. An empty value, `0`, or a negative integer disables health checks, and all the other `health-check-*` keys are ignored.
 * `health-check-rise-count`: The number of successful health checks that must occur before a server is marked operational. If omitted, the default value is 2.
 * `health-check-fall-count`: The number of failed health checks that must occur before a server is marked as dead. If omitted, the default value is 3.
-* `backend-check-interval`: Deprecated, use `health-check-interval` instead.
+* `backend-check-interval`: Deprecated, use `health-check-interval` instead. It is an alias with the same default and valid values, including the ones that disable health checks. `health-check-interval` has precedence if both are declared as annotations, or both in the global ConfigMap.
 
 See also:
 

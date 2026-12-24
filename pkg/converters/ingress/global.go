@@ -76,6 +76,11 @@ func newGlobalMapBuilder(options *convtypes.ConverterOptions, changed *convtypes
 	if customConfig == nil {
 		customConfig = changed.GlobalConfigMapDataCur
 	}
+	if interval, found := customConfig[ingtypes.BackBackendCheckInterval]; found {
+		// deprecated alias, health-check-interval overrides it below if also declared
+		// TODO move to buildBackendHealthCheck() when the mapper distinguishes global from default values, see #1661
+		defaults[ingtypes.BackHealthCheckInterval] = interval
+	}
 	maps.Copy(defaults, customConfig)
 	return annotations.NewMapBuilder(options.Logger, defaults)
 }
