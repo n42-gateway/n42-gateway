@@ -48,6 +48,7 @@ func (m *metrics) register(reg prometheus.Registerer) {
 	)
 }
 
+// createMetrics is the source of the metrics documentation, after changing it run: go test ./pkg/controller/services -run TestMetricsDocumentationIsUpToDate -update
 func createMetrics(namespace string, bucketsResponseTime []float64) *metrics {
 	metrics := &metrics{
 		responseTime: prometheus.NewHistogramVec(
