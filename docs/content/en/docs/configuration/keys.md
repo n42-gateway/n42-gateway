@@ -303,7 +303,7 @@ The table below describes all supported configuration keys.
 | [`auth-headers-succeed`](#auth-external)             | `<header>,...`                          | Path     | `*`                              |
 | [`auth-log-format`](#log-format)                     | http log format for auth external       | Global   | do not log                       |
 | [`auth-method`](#auth-external)                      | http request method                     | Path     | `GET`                            |
-| [`auth-proxy`](#auth-external)                       | frontend name and tcp port interval     | Global   | `_front__auth:14415-14499`       |
+| [`auth-proxy`](#auth-external)                       | frontend name and tcp port interval     | Global   | `_front__auth__local:14415-14499` |
 | [`auth-realm`](#auth-basic)                          | realm string                            | Path     |                                  |
 | [`auth-secret`](#auth-basic)                         | secret name                             | Path     |                                  |
 | [`auth-signin`](#auth-external)                      | Sign in URL                             | Path     |                                  |
@@ -311,7 +311,7 @@ The table below describes all supported configuration keys.
 | [`auth-tls-error-page`](#auth-tls)                   | url                                     | Host     |                                  |
 | [`auth-tls-default-secret`](#auth-tls)               | namespace/secret name                   | Global   |                                  |
 | [`auth-tls-secret`](#auth-tls)                       | namespace/secret name                   | Host     |                                  |
-| [`auth-tls-strict`](#auth-tls)                       | [true\|false]                           | Host     |                                  |
+| [`auth-tls-strict`](#auth-tls)                       | [true\|false]                           | Host     | `true`                           |
 | [`auth-tls-verify-client`](#auth-tls)                | [off\|optional\|on\|optional_no_ca]     | Host     |                                  |
 | [`auth-url`](#auth-external)                         | Authentication URL                      | Path     |                                  |
 | [`backend-check-interval`](#health-check)            | time with suffix                        | Backend  | `2s`                             |
@@ -348,7 +348,7 @@ The table below describes all supported configuration keys.
 | [`config-tcp`](#configuration-snippet)               | multiline ConfigMap based TCP config    | Global   |                                  |
 | [`config-tcp-service`](#configuration-snippet)       | multiline TCP service config            | TCP      |                                  |
 | [`cookie-key`](#affinity)                            | secret key                              | Global   | `Ingress`                        |
-| [`cors-allow-credentials`](#cors)                    | [true\|false]                           | Path     |                                  |
+| [`cors-allow-credentials`](#cors)                    | [true\|false]                           | Path     | `false`                          |
 | [`cors-allow-headers`](#cors)                        | headers list                            | Path     |                                  |
 | [`cors-allow-methods`](#cors)                        | methods list                            | Path     |                                  |
 | [`cors-allow-origin`](#cors)                         | URL                                     | Path     |                                  |
@@ -380,7 +380,7 @@ The table below describes all supported configuration keys.
 | [`fcgi-enabled-apps`](#fastcgi)                      | comma-separated list of names           | Global   | `*`                              |
 | [`forwardfor`](#forwardfor)                          | [add\|ignore\|ifmissing]                | Global   | `add`                            |
 | [~~`fronting-proxy-port`~~](#http-passthrough)       | port number                             | Global   | 0 (do not listen)                |
-| [`groupname`](#security)                             | haproxy group name                      | Global   | `haproxy`                        |
+| [`groupname`](#security)                             | haproxy group name                      | Global   |                                  |
 | [`headers`](#headers)                                | multiline header:value pair             | Backend  |                                  |
 | [`health-check-addr`](#health-check)                 | address for health checks               | Backend  |                                  |
 | [`health-check-fall-count`](#health-check)           | number of failures                      | Backend  |                                  |
@@ -425,7 +425,7 @@ The table below describes all supported configuration keys.
 | [`no-redirect-locations`](#redirect)                 | comma-separated list of URIs            | Global   | `/.well-known/acme-challenge`    |
 | [`no-tls-redirect-locations`](#ssl-redirect)         | comma-separated list of URIs            | Global   | `/.well-known/acme-challenge`    |
 | [`oauth`](#oauth)                                    | "oauth2_proxy"                          | Path     |                                  |
-| [`oauth-headers`](#oauth)                            | `<header>:<var>,...`                    | Path     |                                  |
+| [`oauth-headers`](#oauth)                            | `<header>:<var>,...`                    | Path     | `X-Auth-Request-Email`           |
 | [`oauth-uri-prefix`](#oauth)                         | URI prefix                              | Path     |                                  |
 | [`original-forwarded-for-hdr`](#forwardfor)          | header name                             | Global   | `X-Original-Forwarded-For`       |
 | [`path-type`](#path-type)                            | path matching type                      | Path     | `begin`                          |
@@ -459,14 +459,14 @@ The table below describes all supported configuration keys.
 | [`server-alias-regex`](#server-alias)                | regex                                   | Host     |                                  |
 | [`service-upstream`](#service-upstream)              | [true\|false]                           | Backend  | `false`                          |
 | [`session-cookie-domain`](#affinity)                 | domain name                             | Backend  |                                  |
-| [`session-cookie-dynamic`](#affinity)                | [true\|false]                           | Backend  |                                  |
+| [`session-cookie-dynamic`](#affinity)                | [true\|false]                           | Backend  | `true`                           |
 | [`session-cookie-keywords`](#affinity)               | cookie options                          | Backend  | `indirect nocache httponly`      |
 | [`session-cookie-name`](#affinity)                   | cookie name                             | Backend  |                                  |
 | [`session-cookie-preserve`](#affinity)               | [true\|false]                           | Backend  | `false`                          |
 | [`session-cookie-shared`](#affinity)                 | [true\|false]                           | Backend  | `false`                          |
 | [`session-cookie-strategy`](#affinity)               | [insert\|prefix\|rewrite]               | Backend  |                                  |
 | [`session-cookie-value-strategy`](#affinity)         | [server-name\|pod-uid]                  | Backend  | `server-name`                    |
-| [`slots-min-free`](#dynamic-scaling)                 | minimum number of free slots            | Backend  | `0`                              |
+| [`slots-min-free`](#dynamic-scaling)                 | minimum number of free slots            | Backend  | `6`                              |
 | [`source-address-intf`](#source-address-intf)        | `<intf1>[,<intf2>...]`                  | Backend  |                                  |
 | [`ssl-always-add-https`](#ssl-always-add-https)      | [true\|false]                           | Host     | `false`                          |
 | [`ssl-always-follow-redirect`](#ssl-always-add-https) | [true\|false]                          | Host     | `true`                           |
@@ -474,7 +474,7 @@ The table below describes all supported configuration keys.
 | [`ssl-cipher-suites-backend`](#ssl-ciphers)          | colon-separated list                    | Backend  | [see description](#ssl-ciphers)  |
 | [`ssl-ciphers`](#ssl-ciphers)                        | colon-separated list                    | Host     | [see description](#ssl-ciphers)  |
 | [`ssl-ciphers-backend`](#ssl-ciphers)                | colon-separated list                    | Backend  | [see description](#ssl-ciphers)  |
-| [`ssl-dh-default-max-size`](#ssl-dh)                 | number                                  | Global   | `1024`                           |
+| [`ssl-dh-default-max-size`](#ssl-dh)                 | number                                  | Global   | `2048`                           |
 | [`ssl-dh-param`](#ssl-dh)                            | namespace/secret name                   | Global   | no custom DH param               |
 | [`ssl-engine`](#ssl-engine)                          | OpenSSL engine name and parameters      | Global   | no engine set                    |
 | [`ssl-fingerprint-lower`](#auth-tls)                 | [true\|false]                           | Backend  | `false`                          |
@@ -518,7 +518,7 @@ The table below describes all supported configuration keys.
 | [`use-haproxy-user`](#security)                      | [true\|false]                           | Global   | `false`                          |
 | [`use-proxy-protocol`](#proxy-protocol)              | [true\|false]                           | Frontend | `false`                          |
 | [`use-resolver`](#dns-resolvers)                     | resolver name                           | Backend  |                                  |
-| [`username`](#security)                              | haproxy user name                       | Global   | `haproxy`                        |
+| [`username`](#security)                              | haproxy user name                       | Global   |                                  |
 | [`var-namespace`](#var-namespace)                    | [true\|false]                           | Host     | `false`                          |
 | [`waf`](#waf)                                        | "modsecurity"                           | Path     |                                  |
 | [`waf-mode`](#waf)                                   | [deny\|detect]                          | Path     | `deny` (if waf is set)           |
@@ -866,7 +866,7 @@ Configuration examples:
 
 **Dependencies and port range**
 
-N42 Gateway uses [`auth-request.lua`](https://github.com/TimWolla/haproxy-auth-request) script, which in turn uses HAProxy Technologies' [`haproxy-lua-http`](https://github.com/haproxytech/haproxy-lua-http/) to perform the authentication request and wait for the response. The request is managed by an internal haproxy frontend/backend pair, which can be fine tuned with `auth-proxy`. The default value is `_front__auth:14415-14499`: `_front__auth` is the name of the frontend helper and `14415-14499` is an [unassigned TCP port range](https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.txt) that `haproxy-lua-http` uses to connect and send the authentication request. Requests to this proxy can be added to the log, see [`auth-log-format`](#log-format") configuration key.
+N42 Gateway uses [`auth-request.lua`](https://github.com/TimWolla/haproxy-auth-request) script, which in turn uses HAProxy Technologies' [`haproxy-lua-http`](https://github.com/haproxytech/haproxy-lua-http/) to perform the authentication request and wait for the response. The request is managed by an internal haproxy frontend/backend pair, which can be fine tuned with `auth-proxy`. The default value is `_front__auth__local:14415-14499`: `_front__auth__local` is the name of the frontend helper and `14415-14499` is an [unassigned TCP port range](https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.txt) that `haproxy-lua-http` uses to connect and send the authentication request. Requests to this proxy can be added to the log, see [`auth-log-format`](#log-format") configuration key.
 
 > [!NB] Auth External needs [`external-has-lua`](#external) enabled if running on an external haproxy deployment. The external haproxy needs Lua json module installed (Alpine's `lua-json4` package)
 
@@ -1398,7 +1398,7 @@ See also:
 
 | Configuration key        | Scope  | Default      | Since |
 |--------------------------|--------|--------------|-------|
-| `cors-allow-credentials` | `Path` | `true`       |       |
+| `cors-allow-credentials` | `Path` | `false`      |       |
 | `cors-allow-headers`     | `Path` | *see below*  |       |
 | `cors-allow-methods`     | `Path` | *see below*  |       |
 | `cors-allow-origin`      | `Path` | `*`          |       |
@@ -1416,7 +1416,7 @@ Since v0.17, N42 Gateway does not include CORS headers in case the request does 
 * `cors-allow-origin-regex`: Optional, defines a space-separated list of the allowed `Origin` based on regex matching. Anchors are not included, so a strict match should use `^proto://subdomain\.tld$` syntax.
 * `cors-allow-methods`: Optional, configures `Access-Control-Allow-Methods` header which defines the allowed methods. Default value is `GET, PUT, POST, DELETE, PATCH, OPTIONS`.
 * `cors-allow-headers`: Optional, configures `Access-Control-Allow-Headers` header which defines the allowed headers. Default value is `DNT,X-CustomHeader,Keep-Alive,User-Agent,X-Requested-With,If-Modified-Since,Cache-Control,Content-Type,Authorization`.
-* `cors-allow-credentials`: Optional, configures `Access-Control-Allow-Credentials` header which defines whether or not credentials (cookies, authorization headers or client certificates) should be exposed. Defaults to `true`.
+* `cors-allow-credentials`: Optional, configures `Access-Control-Allow-Credentials` header which defines whether or not credentials (cookies, authorization headers or client certificates) should be exposed. Defaults to `false`.
 * `cors-max-age`: Optional, configures `Access-Control-Max-Age` header which defines the time in seconds the result should be cached. Defaults to `86400` (1 day).
 * `cors-expose-headers`: Optional, configures `Access-Control-Expose-Headers` header which defines what headers are allowed to be passed through to the CORS application. Defaults to not add the header.
 
@@ -2782,7 +2782,7 @@ See also:
 
 | Configuration key         | Scope    | Default | Since |
 |---------------------------|----------|---------|-------|
-| `ssl-dh-default-max-size` | `Global` | `1024`  |       |
+| `ssl-dh-default-max-size` | `Global` | `2048`  |       |
 | `ssl-dh-param`            | `Global` |         |       |
 
 Configures Diffie-Hellman key exchange parameters.
