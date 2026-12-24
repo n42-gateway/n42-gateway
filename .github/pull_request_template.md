@@ -22,7 +22,7 @@ Fixes
 
 ## Release note
 
-<!-- Add a short description explaning the impact the user should expect, if any. -->
+<!-- Add a short description explaining the impact users should expect, if any. -->
 
 * [ ] No release note needed
 * [ ] User-visible change, described below
