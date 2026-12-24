@@ -1202,6 +1202,34 @@ listeners:
 	}
 }
 
+type recordingAnnotationReader struct {
+	pathLinks []*hatypes.PathLink
+}
+
+func (r *recordingAnnotationReader) ReadAnnotations(_ *hatypes.Backend, _ []*api.Service, pathLinks []*hatypes.PathLink) {
+	r.pathLinks = append(r.pathLinks, pathLinks...)
+}
+
+func TestTLSPassthroughAppliesServiceAnnotations(t *testing.T) {
+	passthrough := gatewayv1.TLSModePassthrough
+	c := setup(t)
+	_ = c.createGatewayClass("haproxy")
+	g := c.createGateway1("default/web", "l1:8443")
+	route := c.createTLSRoute1("default/web", "web", "echoserver:8443")
+	c.createService1("default/echoserver", "8443", "172.17.0.11")
+	g.Spec.Listeners[0].TLS = &gatewayv1.ListenerTLSConfig{Mode: &passthrough}
+	route.Spec.Hostnames = append(route.Spec.Hostnames, "domain.local")
+
+	reader := &recordingAnnotationReader{}
+	conv := c.createConverter()
+	conv.ann = reader
+	_ = conv.Sync(true)
+
+	if len(reader.pathLinks) != 1 {
+		t.Fatalf("annotation reader got %d path links, want 1", len(reader.pathLinks))
+	}
+}
+
 func TestMatchingHostnames(t *testing.T) {
 	testCases := map[string]struct {
 		listenerTCPProto bool
