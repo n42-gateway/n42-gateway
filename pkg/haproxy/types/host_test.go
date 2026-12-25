@@ -63,6 +63,21 @@ func TestCreatePathLink(t *testing.T) {
 	if l9.Equals(l10) {
 		t.Errorf("path links with distinct headers should not match")
 	}
+	l11 := CreatePathLink("/app", MatchBegin).WithHTTPHost(h0)
+	l11.WithMethodsMatch(HTTPMethodMatch{"GET", "HEAD"})
+	l12 := CreatePathLink("/app", MatchBegin).WithHTTPHost(h0)
+	l12.WithMethodsMatch(HTTPMethodMatch{"HEAD", "GET", "GET"})
+	if !l11.Equals(l12) {
+		t.Errorf("path links with same methods should match")
+	}
+	l13 := CreatePathLink("/app", MatchBegin).WithHTTPHost(h0)
+	l13.WithMethodsMatch(HTTPMethodMatch{"POST"})
+	if l11.Equals(l13) {
+		t.Errorf("path links with distinct methods should not match")
+	}
+	if l1.Equals(l13) {
+		t.Errorf("path links with and without methods should not match")
+	}
 }
 
 func TestShrinkHosts(t *testing.T) {

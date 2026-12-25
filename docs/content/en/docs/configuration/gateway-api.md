@@ -32,6 +32,8 @@ N42 Gateway is a Gateway API conformant implementation. The following APIs have 
 * TCPRoute
 * ReferenceGrant
 
+The optional `method` field from the HTTPRoute matches is also supported, so requests with the same hostname and path can be sent to distinct backends depending on their HTTP method.
+
 The following APIs are currently unsupported:
 
 * GRPCRoute

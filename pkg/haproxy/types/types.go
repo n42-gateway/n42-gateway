@@ -401,6 +401,7 @@ type HostsMapEntry struct {
 	hostname string
 	path     string
 	match    MatchType
+	methods  HTTPMethodMatch
 	headers  HTTPHeaderMatch
 	order    int
 	_upper   *list.Element
@@ -412,6 +413,7 @@ type HostsMapEntry struct {
 type hostsMapMatchFile struct {
 	entries  []*HostsMapEntry
 	match    MatchType
+	methods  HTTPMethodMatch
 	headers  HTTPHeaderMatch
 	priority bool
 }
@@ -585,6 +587,10 @@ var DefaultMatchOrder = []MatchType{MatchExact, MatchPrefix, MatchBegin, MatchRe
 // HTTPHeaderMatch ...
 type HTTPHeaderMatch []HTTPMatch
 
+// HTTPMethodMatch is a list of HTTP methods, a request
+// matches if it uses any one of them.
+type HTTPMethodMatch []string
+
 // HTTPMatch ...
 type HTTPMatch struct {
 	// Each HTTPMatch uses 16 + len(Name) + len(Value) + 7 (if Regex) bytes.
@@ -612,6 +618,7 @@ type PathLink struct {
 	hostname string
 	path     string
 	match    MatchType
+	methods  HTTPMethodMatch
 	headers  HTTPHeaderMatch
 }
 

@@ -2550,6 +2550,108 @@ func TestSyncAnnBackHeaderMatch(t *testing.T) {
 	c.logger.CompareLogging(``)
 }
 
+func TestSyncAnnBackMethodMatch(t *testing.T) {
+	const annMethod = "ingress.kubernetes.io/http-method-match"
+	testCases := map[string]struct {
+		ann1, ann2 map[string]string
+		expected   string
+		logging    string
+	}{
+		"single": {
+			ann1: map[string]string{annMethod: "GET"},
+			ann2: map[string]string{annMethod: "POST"},
+			expected: `
+  - path: /
+    methods:
+    - GET
+    backend: default_echo1_8080
+  - path: /
+    methods:
+    - POST
+    backend: default_echo2_8080`,
+		},
+		"without-method": {
+			ann2: map[string]string{annMethod: "POST"},
+			expected: `
+  - path: /
+    backend: default_echo1_8080
+  - path: /
+    methods:
+    - POST
+    backend: default_echo2_8080`,
+		},
+		"list": {
+			ann1: map[string]string{annMethod: "head, Get,,GET"},
+			ann2: map[string]string{annMethod: "M-SEARCH"},
+			expected: `
+  - path: /
+    methods:
+    - GET
+    - HEAD
+    backend: default_echo1_8080
+  - path: /
+    methods:
+    - M-SEARCH
+    backend: default_echo2_8080`,
+		},
+		"with-header": {
+			ann1: map[string]string{annMethod: "GET"},
+			ann2: map[string]string{
+				annMethod: "GET",
+				"ingress.kubernetes.io/http-header-match": "x-env: staging",
+			},
+			expected: `
+  - path: /
+    methods:
+    - GET
+    backend: default_echo1_8080
+  - path: /
+    methods:
+    - GET
+    headers:
+    - name: x-env
+      value: staging
+      regex: false
+    backend: default_echo2_8080`,
+		},
+		"invalid": {
+			ann1: map[string]string{annMethod: "GET,PO ST,-f,{ } GET"},
+			ann2: map[string]string{annMethod: "POST"},
+			expected: `
+  - path: /
+    methods:
+    - GET
+    backend: default_echo1_8080
+  - path: /
+    methods:
+    - POST
+    backend: default_echo2_8080`,
+			logging: `
+WARN ignoring invalid HTTP method on Ingress 'default/echo1': PO ST
+WARN ignoring invalid HTTP method on Ingress 'default/echo1': -f
+WARN ignoring invalid HTTP method on Ingress 'default/echo1': { } GET`,
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			defer c.teardown()
+
+			c.createSvc1("default/echo1", "http:8080", "172.17.1.101")
+			c.createSvc1("default/echo2", "http:8080", "172.17.1.102")
+			c.Sync(
+				c.createIng1Ann("default/echo1", "echo.example.com", "/", "echo1:8080", test.ann1),
+				c.createIng1Ann("default/echo2", "echo.example.com", "/", "echo2:8080", test.ann2),
+			)
+
+			c.compareConfigFront(`
+- hostname: echo.example.com
+  paths:` + test.expected)
+			c.logger.CompareLogging(test.logging)
+		})
+	}
+}
+
 func TestSyncAnnAuthURL(t *testing.T) {
 	c := setup(t)
 	defer c.teardown()

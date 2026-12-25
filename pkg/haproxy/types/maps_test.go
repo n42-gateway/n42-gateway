@@ -330,6 +330,7 @@ func TestAddTargetIfMissing(t *testing.T) {
 	type pathData struct {
 		path    string
 		match   MatchType
+		methods HTTPMethodMatch
 		headers HTTPHeaderMatch
 		target  string
 	}
@@ -379,13 +380,20 @@ func TestAddTargetIfMissing(t *testing.T) {
 				MatchBegin: {"d1.local#/ root", "d1.local#/ default"},
 			},
 		},
+		// 6
+		{
+			paths: []pathData{{path: "/", match: MatchBegin, methods: HTTPMethodMatch{"GET"}, target: "root"}},
+			expected: map[MatchType][]string{
+				MatchBegin: {"d1.local#/ root", "d1.local#/ default"},
+			},
+		},
 	}
 	for i, test := range testCases {
 		hm := CreateMaps(matchOrder).AddMap("")
 		for _, p := range test.paths {
 			path := &Path{
 				Host: &Host{},
-				Link: CreatePathLink(p.path, p.match).WithHeadersMatch(p.headers),
+				Link: CreatePathLink(p.path, p.match).WithMethodsMatch(p.methods).WithHeadersMatch(p.headers),
 			}
 			hm.AddHostnamePathMapping("d1.local", path, p.target)
 		}
@@ -407,6 +415,7 @@ func TestOverlap(t *testing.T) {
 		hostname string
 		path     string
 		match    MatchType
+		methods  HTTPMethodMatch
 		headers  HTTPHeaderMatch
 		target   string
 	}
@@ -782,6 +791,44 @@ hosts__prefix_03.map first:false,lower:false,method:dir headers=['x-user':'mynam
 local1.tld /a0 prefix
 `,
 		},
+		// 19
+		{
+			data: []data{
+				{hostname: "local1.tld", path: "/a", match: MatchPrefix},
+				{hostname: "local1.tld", path: "/a", match: MatchPrefix, methods: HTTPMethodMatch{"GET", "HEAD"}},
+				{hostname: "local1.tld", path: "/a", match: MatchPrefix, methods: HTTPMethodMatch{"POST"}},
+				{hostname: "local1.tld", path: "/ab", match: MatchPrefix, methods: HTTPMethodMatch{"HEAD", "GET"}},
+			},
+			expected: `
+hosts__prefix_01.map first:true,lower:false,method:dir methods=[GET HEAD]
+local1.tld /ab prefix
+local1.tld /a prefix
+
+hosts__prefix_02.map first:false,lower:false,method:dir methods=[POST]
+local1.tld /a prefix
+
+hosts__prefix.map first:false,lower:false,method:dir
+local1.tld /a prefix
+`,
+		},
+		// 20
+		{
+			data: []data{
+				{hostname: "local1.tld", path: "/a", match: MatchPrefix, headers: HTTPHeaderMatch{{Name: "x-user", Value: "myname1"}, {Name: "x-env", Value: "staging"}}},
+				{hostname: "local1.tld", path: "/a", match: MatchPrefix, methods: HTTPMethodMatch{"GET"}},
+				{hostname: "local1.tld", path: "/a", match: MatchPrefix, methods: HTTPMethodMatch{"GET"}, headers: HTTPHeaderMatch{{Name: "x-user", Value: "myname1"}}},
+			},
+			expected: `
+hosts__prefix_01.map first:true,lower:false,method:dir methods=[GET] headers=['x-user':'myname1',regex:false]
+local1.tld /a prefix
+
+hosts__prefix_02.map first:false,lower:false,method:dir methods=[GET]
+local1.tld /a prefix
+
+hosts__prefix_03.map first:false,lower:false,method:dir headers=['x-user':'myname1',regex:false;'x-env':'staging',regex:false]
+local1.tld /a prefix
+`,
+		},
 	}
 	for i, test := range testCases {
 		hm := CreateMaps(matchOrder).AddMap("hosts.map")
@@ -789,12 +836,15 @@ local1.tld /a0 prefix
 			if item.path == "" {
 				hm.AddHostnameMapping(item.hostname, false, item.target)
 			} else {
-				hm.AddHostnamePathMapping(item.hostname, &Path{Link: CreatePathLink(item.path, item.match).WithHeadersMatch(item.headers)}, item.target)
+				hm.AddHostnamePathMapping(item.hostname, &Path{Link: CreatePathLink(item.path, item.match).WithMethodsMatch(item.methods).WithHeadersMatch(item.headers)}, item.target)
 			}
 		}
 		var output string
 		for _, m := range hm.MatchFiles() {
 			output += fmt.Sprintf("\n%s first:%t,lower:%t,method:%s", m.Filename(), m.First(), m.Lower(), m.Method())
+			if m.Methods() != nil {
+				output += fmt.Sprintf(" methods=%v", m.Methods())
+			}
 			if m.Headers() != nil {
 				output += " headers=["
 				for _, v := range m.Headers() {
