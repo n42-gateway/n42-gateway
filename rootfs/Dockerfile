@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-FROM haproxy:2.6.36-alpine
+FROM haproxy:2.6.39-alpine
 
 USER root
 
