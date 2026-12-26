@@ -75,6 +75,54 @@ func StringLine(s string) string {
 	return strings.TrimSpace(s)
 }
 
+func isCtrlByte(b byte) bool { return b <= 0x1F || b == 0x7F }
+
+// HasControlByte identifies if the string has any ASCII control byte
+// (0x00..0x1F or 0x7F), returning true if so.
+func HasControlByte(s string) bool {
+	for i := range len(s) {
+		if isCtrlByte(s[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// ReplaceControlBytes replaces ASCII control bytes (0x00..0x1F or 0x7F)
+// to a corresponding "\t", "\n", "\r" or "\xNN" for printing or configuration files.
+func ReplaceControlBytes(s string) string {
+	var cnt int
+	for i := range len(s) {
+		if isCtrlByte(s[i]) {
+			cnt++
+		}
+	}
+	if cnt == 0 {
+		return s
+	}
+	var out strings.Builder
+	out.Grow(len(s) + 3*cnt) // each ctrl byte grows from 1 up to 4 bytes - either `\C` or `\xNN`
+	for i := range len(s) {
+		if isCtrlByte(s[i]) {
+			var in string
+			switch s[i] {
+			case '\t':
+				in = `\t`
+			case '\n':
+				in = `\n`
+			case '\r':
+				in = `\r`
+			default:
+				in = fmt.Sprintf(`\x%02X`, s[i])
+			}
+			out.WriteString(in)
+		} else {
+			out.WriteByte(s[i])
+		}
+	}
+	return out.String()
+}
+
 // SplitHeaderNameValue splits a header line declaration into header name and value.
 // Note that name and value might be empty for an empty input.
 func SplitHeaderNameValue(header string) (name, value string, err error) {
