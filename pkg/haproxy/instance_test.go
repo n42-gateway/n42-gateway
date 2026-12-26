@@ -3166,6 +3166,63 @@ frontend _front_http_8001
 
 }
 
+func TestInstanceMethodMatch(t *testing.T) {
+	c := setup(t)
+	defer c.teardown()
+
+	b1 := c.config.Backends().AcquireBackend("d1", "app1", "8080")
+	b1.Endpoints = []*hatypes.Endpoint{endpointS1}
+	b2 := c.config.Backends().AcquireBackend("d1", "app2", "8080")
+	b2.Endpoints = []*hatypes.Endpoint{endpointS21}
+
+	f := c.httpFrontend(8001)
+	f.Name = "_front_http_8001"
+	h := f.AcquireHost("d1.local")
+	link1 := hatypes.CreatePathLink("/app", hatypes.MatchPrefix)
+	link1.WithMethodsMatch(hatypes.HTTPMethodMatch{"GET", "HEAD"})
+	link2 := hatypes.CreatePathLink("/app", hatypes.MatchPrefix)
+	link2.WithMethodsMatch(hatypes.HTTPMethodMatch{"GET"})
+	link2.WithHeadersMatch(hatypes.HTTPHeaderMatch{{Name: "x-user", Value: "user1"}})
+	link3 := hatypes.CreatePathLink("/app", hatypes.MatchPrefix)
+	h.AddLink(b1, link1)
+	h.AddLink(b2, link2)
+	h.AddLink(b2, link3)
+
+	c.Update()
+	c.checkConfig(`
+<<global>>
+<<defaults>>
+backend d1_app1_8080
+    mode http
+    server s1 172.17.0.11:8080 weight 100
+backend d1_app2_8080
+    mode http
+    server s21 172.17.0.121:8080 weight 100
+<<backends-default>>
+frontend _front_http_8001
+    mode http
+    bind :8001
+    <<set-req-base>>
+    <<http-headers>>
+    http-request set-var(req.backend) var(req.base),map_dir(/etc/haproxy/maps/_front_http_8001_host__prefix_01.map) if { method GET } { hdr(x-user) -- 'user1' }
+    http-request set-var(req.backend) var(req.base),map_dir(/etc/haproxy/maps/_front_http_8001_host__prefix_02.map) if !{ var(req.backend) -m found } { method GET HEAD }
+    http-request set-var(req.backend) var(req.base),map_dir(/etc/haproxy/maps/_front_http_8001_host__prefix.map) if !{ var(req.backend) -m found }
+    use_backend %[var(req.backend)] if { var(req.backend) -m found }
+    default_backend _error404
+<<support>>
+`)
+	c.checkMap("_front_http_8001_host__prefix_01.map", `
+d1.local#/app d1_app2_8080
+`)
+	c.checkMap("_front_http_8001_host__prefix_02.map", `
+d1.local#/app d1_app1_8080
+`)
+	c.checkMap("_front_http_8001_host__prefix.map", `
+d1.local#/app d1_app2_8080
+`)
+	c.logger.CompareLogging(defaultLogging)
+}
+
 func TestInstanceDefaultHostDefaultBackend(t *testing.T) {
 	c := setup(t)
 	defer c.teardown()

@@ -1714,9 +1714,10 @@ frontend {{ $httpsFrontendName }}
 {{- $varBe := .p2 }}
 {{- $missingIfStmt := .p3 }}
 {{- if $missingIfStmt }}
-    {{- if or $match.Headers (and $varBe (not $match.First)) }} if{{ end }}
+    {{- if or $match.Methods $match.Headers (and $varBe (not $match.First)) }} if{{ end }}
 {{- end }}
 {{- if and $varBe (not $match.First) }} !{ var({{ $varBe }}) -m found }{{ end }}
+{{- if $match.Methods }} { method{{ range $method := $match.Methods }} {{ $method }}{{ end }} }{{ end }}
 {{- if $match.Headers }}
     {{- range $header := $match.Headers }} { hdr({{ $header.Name }}){{ if $header.Regex }} -m reg{{ end }} -- {{ $header.Value | haquote }} }{{ end }}
 {{- end }}

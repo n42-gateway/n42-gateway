@@ -63,7 +63,7 @@ func (hm *HostsMap) addHostnameMappingMatch(hostname string, extendedWildcard bo
 			match = MatchRegex
 		}
 	}
-	hm.addTarget(hostname, "", nil, 0, target, match)
+	hm.addTarget(hostname, "", nil, nil, 0, target, match)
 }
 
 // AddHostnamePathMapping ...
@@ -84,7 +84,7 @@ func (hm *HostsMap) AddHostnamePathMapping(hostname string, path *Path, target s
 	} else if match == MatchRegex {
 		hostname = "^" + regexp.QuoteMeta(hostname) + "$"
 	}
-	hm.addTarget(hostname, strpath, path.Link.headers, path.order, target, match)
+	hm.addTarget(hostname, strpath, path.Link.methods, path.Link.headers, path.order, target, match)
 }
 
 // AddAliasPathMapping ...
@@ -94,7 +94,7 @@ func (hm *HostsMap) AddAliasPathMapping(alias HostAliasConfig, path *Path, targe
 	}
 	if alias.AliasRegex != "" {
 		pathstr := convertPathToRegex(path)
-		hm.addTarget(alias.AliasRegex, pathstr, path.Link.headers, path.order, target, MatchRegex)
+		hm.addTarget(alias.AliasRegex, pathstr, path.Link.methods, path.Link.headers, path.order, target, MatchRegex)
 	}
 }
 
@@ -110,7 +110,7 @@ func (hm *HostsMap) AddTargetIfMissing(hostname, path string, target string, mat
 			}
 		}
 	}
-	hm.addTarget(hostname, path, nil, 0, target, match)
+	hm.addTarget(hostname, path, nil, nil, 0, target, match)
 }
 
 func convertWildcardToRegex(hostname string, extendedMatch bool) (h string, hasWildcard bool) {
@@ -150,7 +150,7 @@ func convertPathToRegex(path *Path) string {
 	panic("unsupported match type")
 }
 
-func (hm *HostsMap) addTarget(hostname, path string, headers []HTTPMatch, order int, target string, match MatchType) {
+func (hm *HostsMap) addTarget(hostname, path string, methods HTTPMethodMatch, headers HTTPHeaderMatch, order int, target string, match MatchType) {
 	hostname = strings.ToLower(hostname)
 	if match == MatchBegin {
 		// this is the only match that uses case-insensitive path
@@ -160,6 +160,7 @@ func (hm *HostsMap) addTarget(hostname, path string, headers []HTTPMatch, order 
 		hostname: hostname,
 		path:     path,
 		match:    match,
+		methods:  methods,
 		headers:  headers,
 		order:    order,
 		Key:      buildMapKey(match, hostname, path),
@@ -351,6 +352,7 @@ func findOrCreateMatchFile(order *list.List, e1 *HostsMapEntry) *list.Element {
 	if element == nil {
 		matchFile = &hostsMapMatchFile{
 			match:    e1.match,
+			methods:  e1.methods,
 			headers:  e1.headers,
 			priority: true,
 		}
@@ -368,7 +370,7 @@ func findMatchFile(order *list.List, e1 *HostsMapEntry) (matchFile *hostsMapMatc
 	}
 	for element = starting; element != nil; element = element.Next() {
 		matchFile = element.Value.(*hostsMapMatchFile)
-		if matchFile.match == e1.match && matchFile.headers.equals(e1.headers) {
+		if matchFile.match == e1.match && matchFile.methods.equals(e1.methods) && matchFile.headers.equals(e1.headers) {
 			return matchFile, element
 		}
 	}
@@ -485,6 +487,11 @@ func (m MatchFile) Method() string {
 	return m.matchFile.method()
 }
 
+// Methods ...
+func (m MatchFile) Methods() HTTPMethodMatch {
+	return m.matchFile.methods
+}
+
 // Headers ...
 func (m MatchFile) Headers() HTTPHeaderMatch {
 	return m.matchFile.headers
@@ -496,15 +503,25 @@ func (m MatchFile) Values() []*HostsMapEntry {
 }
 
 func (he *HostsMapEntry) hasFilter() bool {
-	return len(he.headers) > 0
+	return len(he.methods) > 0 || len(he.headers) > 0
 }
 
 func (he *HostsMapEntry) hasSameFilter(other *HostsMapEntry) bool {
-	return he.headers.equals(other.headers)
+	return he.methods.equals(other.methods) && he.headers.equals(other.headers)
 }
 
+// compareFilters sorts from the most to the least specific filter. It follows
+// the precedence from the Gateway API: having a method match comes first,
+// followed by the largest number of header matches.
 func (he *HostsMapEntry) compareFilters(other *HostsMapEntry) int {
-	return cmp.Compare(len(other.headers), len(he.headers))
+	return cmp.Or(
+		cmp.Compare(min(len(other.methods), 1), min(len(he.methods), 1)),
+		cmp.Compare(len(other.headers), len(he.headers)),
+	)
+}
+
+func (m HTTPMethodMatch) equals(other HTTPMethodMatch) bool {
+	return slices.Equal(m, other)
 }
 
 func (h HTTPHeaderMatch) equals(other HTTPHeaderMatch) bool {

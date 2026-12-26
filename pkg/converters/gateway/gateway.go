@@ -1110,6 +1110,9 @@ func (c *converter) createHTTPHosts(gatewaySource, routeSource *source, listener
 			h := frontend.AcquireHost(hstr)
 			h.ExtendedWildcard = true
 			pathlink := hatypes.CreatePathLink(path, haMatch).WithHTTPHost(h)
+			if match.Method != nil {
+				pathlink.WithMethodsMatch(hatypes.HTTPMethodMatch{string(*match.Method)})
+			}
 			var haheaders hatypes.HTTPHeaderMatch
 			for _, header := range match.Headers {
 				haheaders = append(haheaders, hatypes.HTTPMatch{

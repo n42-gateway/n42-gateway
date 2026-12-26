@@ -444,6 +444,9 @@ func (c *converter) syncIngressHTTP(source *annotations.Source, ing *networking.
 			}
 			match := c.readPathType(path, annBack[ingtypes.BackPathType])
 			pathLink := hatypes.CreatePathLink(uri, match).WithHTTPHost(host.inner)
+			if methodMatch := annBack[ingtypes.BackHTTPMethodMatch]; methodMatch != "" {
+				c.addMethodMatch(source, pathLink, methodMatch)
+			}
 			if headerMatch := annBack[ingtypes.BackHTTPHeaderMatch]; headerMatch != "" {
 				c.addHeaderMatch(source, pathLink, headerMatch, false)
 			}
@@ -874,6 +877,27 @@ func (c *converter) addHostAnnotations(host *hatypes.Host, source *annotations.S
 		c.hostAnnotations[host] = mapperHost
 	}
 	return mapperHost.AddAnnotations(source, bareLink().WithHTTPHost(host), annHost)
+}
+
+// httpMethodRegex does not allow a leading dash, it would be read as an ACL flag by HAProxy.
+var httpMethodRegex = regexp.MustCompile(`^[A-Z][A-Z-]*$`)
+
+func (c *converter) addMethodMatch(source *annotations.Source, pathLink *hatypes.PathLink, methodMatch string) {
+	var methods hatypes.HTTPMethodMatch
+	for _, method := range utils.Split(methodMatch, ",") {
+		if method == "" {
+			continue
+		}
+		upper := strings.ToUpper(method)
+		if !httpMethodRegex.MatchString(upper) {
+			c.logger.Warn("ignoring invalid HTTP method on %s: %s", source, method)
+			continue
+		}
+		methods = append(methods, upper)
+	}
+	if len(methods) > 0 {
+		pathLink.WithMethodsMatch(methods)
+	}
 }
 
 func (c *converter) addHeaderMatch(source *annotations.Source, pathLink *hatypes.PathLink, headerMatch string, regex bool) {

@@ -196,6 +196,7 @@ const (
 	BackHSTSPreload              = "hsts-preload"
 	BackHTTPHeaderMatch          = "http-header-match"
 	BackHTTPHeaderMatchRegex     = "http-header-match-regex"
+	BackHTTPMethodMatch          = "http-method-match"
 	BackHTTPResponse200          = "http-response-200"
 	BackHTTPResponse400          = "http-response-400"
 	BackHTTPResponse401          = "http-response-401"
