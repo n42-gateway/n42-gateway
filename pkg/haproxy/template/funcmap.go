@@ -24,6 +24,8 @@ import (
 	"github.com/Masterminds/sprig"
 	"github.com/golang/glog"
 	"github.com/imdario/mergo"
+
+	"github.com/jcmoraisjr/haproxy-ingress/pkg/utils"
 )
 
 func createFuncMap() gotemplate.FuncMap {
@@ -56,6 +58,9 @@ func createFuncMap() gotemplate.FuncMap {
 				out[i] = list.Slice(size*i, last).Interface()
 			}
 			return out
+		},
+		"sanitize": func(s string) string {
+			return utils.ReplaceControlBytes(s)
 		},
 	}
 	if err := mergo.Merge(&fnc, sprig.TxtFuncMap()); err != nil {

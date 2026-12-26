@@ -29,6 +29,7 @@ import (
 	"github.com/jcmoraisjr/haproxy-ingress/pkg/haproxy"
 	hatypes "github.com/jcmoraisjr/haproxy-ingress/pkg/haproxy/types"
 	"github.com/jcmoraisjr/haproxy-ingress/pkg/types"
+	"github.com/jcmoraisjr/haproxy-ingress/pkg/utils"
 )
 
 // Config ...
@@ -298,6 +299,10 @@ func (c *converter) createHTTPHosts(source *Source, hostnames []gatewayv1alpha1.
 	}
 	for _, match := range matches {
 		path := match.Path.Value
+		if utils.HasControlByte(path) {
+			c.logger.Warn("skipping invalid path value on %v: %s", source, utils.ReplaceControlBytes(path))
+			continue
+		}
 		if path == "" {
 			path = "/"
 		}
@@ -314,6 +319,10 @@ func (c *converter) createHTTPHosts(source *Source, hostnames []gatewayv1alpha1.
 		}
 		for _, hostname := range hostnames {
 			hstr := string(hostname)
+			if utils.HasControlByte(hstr) {
+				c.logger.Warn("skipping invalid hostname value on %v: %s", source, utils.ReplaceControlBytes(hstr))
+				continue
+			}
 			if hstr == "" || hstr == "*" {
 				hstr = hatypes.DefaultHost
 			}

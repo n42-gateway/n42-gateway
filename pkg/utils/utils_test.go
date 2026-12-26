@@ -64,3 +64,24 @@ func TestConfigValue(t *testing.T) {
 		})
 	}
 }
+
+func TestReplaceControlBytes(t *testing.T) {
+	testCases := map[string]struct {
+		in, exp string
+	}{
+		"empty input": {in: "", exp: ``},
+		"clean text":  {in: "clean", exp: `clean`},
+		"line break":  {in: "line-break\nnew-line", exp: `line-break\nnew-line`},
+		"null char":   {in: "null\x00char", exp: `null\x00char`},
+		"tab and cr":  {in: "tab\tcr\r", exp: `tab\tcr\r`},
+		"7f":          {in: "\x7Ftrailing", exp: `\x7Ftrailing`},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			out := ReplaceControlBytes(test.in)
+			if out != test.exp {
+				t.Errorf("output differs - actual: %s - expected: %s", out, test.exp)
+			}
+		})
+	}
+}
