@@ -1902,6 +1902,61 @@ func TestIntegrationGateway(t *testing.T) {
 					assert.Equal(t, "http", res.EchoResponse.ReqHeaders["x-forwarded-proto"])
 				})
 
+				t.Run("should redirect to another path", func(t *testing.T) {
+					t.Parallel()
+					gw := f.CreateGatewayV1(ctx, t, gc)
+					svc := f.CreateService(ctx, t, httpServerPort)
+					redirectRule := func(match string, path gatewayv1.HTTPPathModifier) gatewayv1.HTTPRouteRule {
+						return gatewayv1.HTTPRouteRule{
+							Matches: []gatewayv1.HTTPRouteMatch{{
+								Path: &gatewayv1.HTTPPathMatch{Type: ptr.To(gatewayv1.PathMatchPathPrefix), Value: &match},
+							}},
+							Filters: []gatewayv1.HTTPRouteFilter{{
+								Type:            gatewayv1.HTTPRouteFilterRequestRedirect,
+								RequestRedirect: &gatewayv1.HTTPRequestRedirectFilter{Path: &path},
+							}},
+						}
+					}
+					_, hostname := f.CreateHTTPRouteV1(ctx, t, gw, svc,
+						options.CustomObject(func(o client.Object) {
+							h := o.(*gatewayv1.HTTPRoute)
+							h.Spec.Rules = []gatewayv1.HTTPRouteRule{
+								redirectRule("/full", gatewayv1.HTTPPathModifier{
+									Type:            gatewayv1.FullPathHTTPPathModifier,
+									ReplaceFullPath: ptr.To("/new"),
+								}),
+								redirectRule("/prefix", gatewayv1.HTTPPathModifier{
+									Type:               gatewayv1.PrefixMatchHTTPPathModifier,
+									ReplacePrefixMatch: ptr.To("/new"),
+								}),
+								redirectRule("/strip", gatewayv1.HTTPPathModifier{
+									Type:               gatewayv1.PrefixMatchHTTPPathModifier,
+									ReplacePrefixMatch: ptr.To("/"),
+								}),
+							}
+						}),
+					)
+					expectedPaths := map[string]string{
+						"/full":       "/new",
+						"/full/app":   "/new",
+						"/prefix":     "/new",
+						"/prefix/":    "/new/",
+						"/prefix/app": "/new/app",
+						"/strip":      "/",
+						"/strip/app":  "/app",
+					}
+					for path, expected := range expectedPaths {
+						res := f.Request(ctx, t, http.MethodGet, hostname, path,
+							options.CustomRequest(func(req *http.Request) {
+								req.URL.RawQuery = "id=1"
+							}),
+							options.ExpectResponseCode(http.StatusFound),
+						)
+						assert.False(t, res.EchoResponse.Parsed)
+						assert.Equal(t, "//"+hostname+expected+"?id=1", res.HTTPResponse.Header.Get("location"), "path %s", path)
+					}
+				})
+
 				t.Run("expose TCPRoute", func(t *testing.T) {
 					if channel == channelStandard {
 						t.Skip("TCPRoute is not part of standard channel")

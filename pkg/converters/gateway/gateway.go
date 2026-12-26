@@ -375,7 +375,9 @@ func (c *converter) syncHTTPRoutes() {
 						if backend == nil {
 							backend = c.haproxy.Backends().AcquireBackend(route.Namespace, route.Name, backendSuffix)
 						}
-						c.syncHTTPRoutesFilterRequestRedirect(backend, filter.RequestRedirect)
+						if unsupported := c.syncHTTPRoutesFilterRequestRedirect(backend, filter.RequestRedirect, rule.Matches); unsupported != "" {
+							refEvent.unsupportedValue = unsupported
+						}
 					case gatewayv1.HTTPRouteFilterCORS:
 						if backend != nil {
 							haCORS = ptr.To(c.syncHTTPRoutesFilterCORS(filter.CORS))
@@ -401,12 +403,50 @@ func (c *converter) syncHTTPRoutes() {
 	}
 }
 
-func (c *converter) syncHTTPRoutesFilterRequestRedirect(backend *hatypes.Backend, redirect *gatewayv1.HTTPRequestRedirectFilter) {
+func (c *converter) syncHTTPRoutesFilterRequestRedirect(backend *hatypes.Backend, redirect *gatewayv1.HTTPRequestRedirectFilter, matches []gatewayv1.HTTPRouteMatch) (unsupported string) {
 	backend.Redirect.Scheme = ptr.Deref(redirect.Scheme, "")
 	backend.Redirect.Hostname = string(ptr.Deref(redirect.Hostname, ""))
-	// backend.Redirect.Path = redirect.Path.ReplaceFullPath
 	backend.Redirect.Port = int(ptr.Deref(redirect.Port, 0))
 	backend.Redirect.Code = ptr.Deref(redirect.StatusCode, 302)
+	if redirect.Path == nil {
+		return ""
+	}
+	switch redirect.Path.Type {
+	case gatewayv1.FullPathHTTPPathModifier:
+		backend.Redirect.Path = ptr.Deref(redirect.Path.ReplaceFullPath, "")
+		if backend.Redirect.Path == "" {
+			backend.Redirect.Path = "/"
+		}
+	case gatewayv1.PrefixMatchHTTPPathModifier:
+		prefix, ok := singlePathPrefix(matches)
+		if !ok {
+			return "ReplacePrefixMatch needs exactly one match, whose type is PathPrefix"
+		}
+		backend.Redirect.Path = ptr.Deref(redirect.Path.ReplacePrefixMatch, "")
+		backend.Redirect.PathPrefix = prefix
+	default:
+		return "Unsupported path modifier type: " + string(redirect.Path.Type)
+	}
+	return ""
+}
+
+// singlePathPrefix returns the path from the only match of a rule,
+// it fails if there are more matches, or if its type isn't PathPrefix.
+func singlePathPrefix(matches []gatewayv1.HTTPRouteMatch) (prefix string, ok bool) {
+	if len(matches) > 1 {
+		return "", false
+	}
+	if len(matches) == 1 && matches[0].Path != nil {
+		path := matches[0].Path
+		if ptr.Deref(path.Type, gatewayv1.PathMatchPathPrefix) != gatewayv1.PathMatchPathPrefix {
+			return "", false
+		}
+		prefix = ptr.Deref(path.Value, "")
+	}
+	if prefix == "" {
+		prefix = "/"
+	}
+	return prefix, true
 }
 
 func (c *converter) syncHTTPRoutesFilterCORS(cors *gatewayv1.HTTPCORSFilter) (haCORS hatypes.Cors) {

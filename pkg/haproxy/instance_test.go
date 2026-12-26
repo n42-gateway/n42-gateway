@@ -1245,7 +1245,8 @@ frontend _front_http_8002
 				b.Redirect.Code = 301
 			},
 			expected: `
-    http-request redirect location //%[var(req.host)]:9000/api code 301`,
+    http-request set-path '/api'
+    http-request redirect location //%[var(req.host)]:9000%[pathq] code 301`,
 		},
 		"test73": {
 			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
@@ -1320,6 +1321,16 @@ sub.d1.local#/ path01
     http-after-response set-header Access-Control-Allow-Headers "DNT,X-CustomHeader,Keep-Alive,User-Agent,X-Requested-With,If-Modified-Since,Cache-Control,Content-Type,Authorization" if cors_allow_origin0
     http-after-response set-header Vary %[res.fhdr(Vary)],Origin if cors_allow_origin0 { res.hdr(Vary) -m found } !{ res.hdr(Vary) -m str "Origin" }
     http-after-response set-header Vary Origin if cors_allow_origin0 !{ res.hdr(Vary) -m found }`,
+		},
+		"redirect with a path prefix": {
+			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
+				b.Redirect.Path = "/api"
+				b.Redirect.PathPrefix = "/app"
+				b.Redirect.Code = 302
+			},
+			expected: `
+    http-request set-path '/api%[path,bytes(4)]'
+    http-request redirect location //%[var(req.host)]%[pathq] code 302`,
 		},
 	}
 	for name, test := range testCases {

@@ -413,3 +413,35 @@ func TestHasInPath(t *testing.T) {
 		})
 	}
 }
+
+func TestBackendRedirectPathFormat(t *testing.T) {
+	testCases := map[string]struct {
+		path     string
+		prefix   string
+		expected string
+	}{
+		"empty":                        {},
+		"full":                         {path: "/new", expected: "/new"},
+		"full root":                    {path: "/", expected: "/"},
+		"full trailing slash":          {path: "/new/", expected: "/new/"},
+		"full without leading slash":   {path: "new", expected: "/new"},
+		"full escaped":                 {path: "/a%20b", expected: "/a%%20b"},
+		"full log-format":              {path: "/%[env(HOME)]", expected: "/%%[env(HOME)]"},
+		"full invalid chars":           {path: "/a b\né", expected: "/a%%20b%%0A%%C3%%A9"},
+		"prefix":                       {path: "/xyz", prefix: "/foo", expected: "/xyz%[path,bytes(4)]"},
+		"prefix trailing slashes":      {path: "/xyz/", prefix: "/foo/", expected: "/xyz%[path,bytes(4)]"},
+		"prefix without leading slash": {path: "xyz", prefix: "/foo", expected: "/xyz%[path,bytes(4)]"},
+		"prefix from root":             {path: "/xyz", prefix: "/", expected: "/xyz%[path,bytes(0)]"},
+		"prefix to root":               {path: "/", prefix: "/foo", expected: "/%[path,bytes(5)]"},
+		"prefix to empty":              {path: "", prefix: "/foo", expected: "/%[path,bytes(5)]"},
+		"prefix from root to root":     {path: "/", prefix: "/", expected: "/%[path,bytes(1)]"},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			redirect := BackendRedirect{Path: test.path, PathPrefix: test.prefix}
+			if actual := redirect.PathFormat(); actual != test.expected {
+				t.Errorf("expected '%s' but was '%s'", test.expected, actual)
+			}
+		})
+	}
+}
