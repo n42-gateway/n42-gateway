@@ -29,6 +29,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	networking "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -109,7 +110,7 @@ func NewFramework(ctx context.Context, t *testing.T, o ...options.Framework) *fr
 	}
 	t.Logf("using haproxy %s\n", full)
 
-	config := startApiserver(t, opt.CRDPaths)
+	env, config := startApiserver(t, opt.CRDPaths)
 
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
@@ -121,19 +122,23 @@ func NewFramework(ctx context.Context, t *testing.T, o ...options.Framework) *fr
 	require.NoError(t, err)
 
 	return &framework{
-		scheme:      scheme,
-		config:      config,
-		cli:         cli,
-		optOverride: opt.OptOverride,
+		scheme:         scheme,
+		env:            env,
+		config:         config,
+		cli:            cli,
+		optOverride:    opt.OptOverride,
+		controllerUser: opt.ControllerUser,
 	}
 }
 
 type framework struct {
-	scheme      *runtime.Scheme
-	config      *rest.Config
-	cli         client.WithWatch
-	admSock     socket.HAProxySocket
-	optOverride options.OptOverrideCallback
+	scheme         *runtime.Scheme
+	env            *envtest.Environment
+	config         *rest.Config
+	cli            client.WithWatch
+	admSock        socket.HAProxySocket
+	optOverride    options.OptOverrideCallback
+	controllerUser string
 }
 
 // HAProxy version 3.4-dev5-028940725 2026/02/19 - https://haproxy.org/
@@ -167,10 +172,10 @@ func haproxyVersion(t *testing.T) (major, minor int, full string) {
 	return major, minor, full
 }
 
-func startApiserver(t *testing.T, crdPaths []string) *rest.Config {
+func startApiserver(t *testing.T, crdPaths []string) (*envtest.Environment, *rest.Config) {
 	t.Log("starting apiserver")
 
-	e := envtest.Environment{
+	e := &envtest.Environment{
 		// run `make setup-envtest` to download envtest binaries.
 		BinaryAssetsDirectory: filepath.Join("bin", "k8s", fmt.Sprintf("1.35.0-%s-%s", goruntime.GOOS, goruntime.GOARCH)),
 		CRDDirectoryPaths:     crdPaths,
@@ -182,11 +187,58 @@ func startApiserver(t *testing.T, crdPaths []string) *rest.Config {
 	t.Cleanup(func() {
 		assert.NoError(t, e.Stop())
 	})
-	return config
+	return e, config
 }
 
 func (f *framework) StartController(ctx context.Context, t *testing.T) {
 	t.Log("starting controller")
+
+	ctx, cancel := context.WithCancel(ctx)
+	t.Cleanup(cancel)
+	cfg, err := f.CreateConfig(ctx, t)
+	require.NoError(t, err)
+
+	done := make(chan bool)
+	go func() {
+		err := launch.Run(cfg)
+		assert.NoError(t, err)
+		done <- true
+	}()
+
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	t.Log("waiting for controller and haproxy to be ready")
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		// ensuring controller is up and running avoids all the tests to fail due to misconfiguration
+		url := fmt.Sprintf("http://127.0.0.1:%d", TestPortHealthz)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if !assert.NoError(collect, err) {
+			return
+		}
+		req.URL.Path = "/"
+		_, err = http.DefaultClient.Do(req)
+		assert.NoError(collect, err)
+	}, CommonTimeout, CommonInterval)
+
+	f.admSock = socket.NewSocket(ctx, LocalFSPrefix+"/var/run/haproxy/admin.sock", CommonTimeout, false)
+}
+
+// CreateConfig creates the controller configuration like StartController,
+// without starting the controller, and can be called several times. Options
+// given here replace the NewFramework ones for this call.
+func (f *framework) CreateConfig(ctx context.Context, t *testing.T, o ...options.Framework) (*ctrlconfig.Config, error) {
+	callOpt := options.ParseFrameworkOptions(o...)
+	optOverride := f.optOverride
+	if callOpt.OptOverride != nil {
+		optOverride = callOpt.OptOverride
+	}
+	controllerUser := f.controllerUser
+	if callOpt.ControllerUser != "" {
+		controllerUser = callOpt.ControllerUser
+	}
 
 	err := os.RemoveAll(LocalFSPrefix)
 	require.NoError(t, err)
@@ -223,19 +275,23 @@ func (f *framework) StartController(ctx context.Context, t *testing.T) {
 		ingtypes.GlobalMaxConnections: "100",
 	}
 	err = f.cli.Create(ctx, &global)
-	require.NoError(t, err)
+	if !apierrors.IsAlreadyExists(err) {
+		require.NoError(t, err)
+	}
 
 	publishService := corev1.Service{}
 	publishService.Namespace, publishService.Name, _ = cache.SplitMetaNamespaceKey(PublishSvcName)
 	publishService.Spec.Type = corev1.ServiceTypeLoadBalancer
 	publishService.Spec.Ports = []corev1.ServicePort{{Port: 80}}
 	err = f.cli.Create(ctx, &publishService)
-	require.NoError(t, err)
-	publishService.Status.LoadBalancer.Ingress = []corev1.LoadBalancerIngress{
-		{IP: PublishAddress, Hostname: PublishHostname},
+	if !apierrors.IsAlreadyExists(err) {
+		require.NoError(t, err)
+		publishService.Status.LoadBalancer.Ingress = []corev1.LoadBalancerIngress{
+			{IP: PublishAddress, Hostname: PublishHostname},
+		}
+		err = f.cli.Status().Update(ctx, &publishService)
+		require.NoError(t, err)
 	}
-	err = f.cli.Status().Update(ctx, &publishService)
-	require.NoError(t, err)
 
 	opt := ctrlconfig.NewOptions()
 	opt.MasterWorker = true
@@ -245,40 +301,20 @@ func (f *framework) StartController(ctx context.Context, t *testing.T) {
 	opt.ConfigMap = GlobalConfigMap.String()
 	// Our Request() method and EndpointSlice configuration currently uses IPv4 address only
 	opt.IPMode = "v4"
-	if f.optOverride != nil {
-		f.optOverride(opt)
+	// tests that deny access expect the result of the first check
+	opt.RBACCheckTimeout = 0
+	if optOverride != nil {
+		optOverride(opt)
 	}
 	os.Setenv("POD_NAMESPACE", GlobalConfigMap.Namespace)
-	ctx, cancel := context.WithCancel(ctx)
-	cfg, err := ctrlconfig.CreateWithConfig(ctx, f.config, opt)
-	require.NoError(t, err)
 
-	done := make(chan bool)
-	go func() {
-		err := launch.Run(cfg)
-		assert.NoError(t, err)
-		done <- true
-	}()
-
-	t.Cleanup(func() {
-		cancel()
-		<-done
-	})
-
-	t.Log("waiting for controller and haproxy to be ready")
-	require.EventuallyWithT(t, func(collect *assert.CollectT) {
-		// ensuring controller is up and running avoids all the tests to fail due to misconfiguration
-		url := fmt.Sprintf("http://127.0.0.1:%d", TestPortHealthz)
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-		if !assert.NoError(collect, err) {
-			return
-		}
-		req.URL.Path = "/"
-		_, err = http.DefaultClient.Do(req)
-		assert.NoError(collect, err)
-	}, CommonTimeout, CommonInterval)
-
-	f.admSock = socket.NewSocket(ctx, LocalFSPrefix+"/var/run/haproxy/admin.sock", CommonTimeout, false)
+	config := f.config
+	if controllerUser != "" {
+		user, err := f.env.AddUser(envtest.User{Name: controllerUser}, nil)
+		require.NoError(t, err)
+		config = user.Config()
+	}
+	return ctrlconfig.CreateWithConfig(ctx, config, opt)
 }
 
 type Response struct {
@@ -640,9 +676,10 @@ metadata:
 	err := f.cli.Create(ctx, secret)
 	require.NoError(t, err)
 
+	namespace := secret.Namespace
 	t.Cleanup(func() {
 		secret := corev1.Secret{}
-		secret.Namespace = "default"
+		secret.Namespace = namespace
 		secret.Name = name
 		err := f.cli.Delete(ctx, &secret)
 		assert.NoError(t, client.IgnoreNotFound(err))
@@ -654,7 +691,7 @@ func (f *framework) CreateSecretTLS(ctx context.Context, t *testing.T, crt, key 
 	return f.CreateSecret(ctx, t, map[string][]byte{
 		corev1.TLSCertKey:       crt,
 		corev1.TLSPrivateKeyKey: key,
-	})
+	}, o...)
 }
 
 func (f *framework) CreateService(ctx context.Context, t *testing.T, serverPort int32, o ...options.Object) *corev1.Service {
@@ -692,9 +729,10 @@ spec:
 	err := f.cli.Create(ctx, svc)
 	require.NoError(t, err)
 
+	namespace := svc.Namespace
 	t.Cleanup(func() {
 		svc := corev1.Service{}
-		svc.Namespace = "default"
+		svc.Namespace = namespace
 		svc.Name = name
 		err := f.cli.Delete(ctx, &svc)
 		assert.NoError(t, client.IgnoreNotFound(err))
@@ -722,6 +760,7 @@ ports: []
 
 	eps := f.CreateObject(t, data).(*discoveryv1.EndpointSlice)
 	eps.GenerateName = svc.Name + "-"
+	eps.Namespace = svc.Namespace
 	if portsAsReplicas {
 		eps.Annotations["internal.n42-gateway.github.io/ports-as-replicas"] = "1"
 	} else {
@@ -740,10 +779,11 @@ ports: []
 	err := f.cli.Create(ctx, eps)
 	require.NoError(t, err)
 	epname := eps.Name
+	epNamespace := eps.Namespace
 
 	t.Cleanup(func() {
 		ep := discoveryv1.EndpointSlice{}
-		ep.Namespace = "default"
+		ep.Namespace = epNamespace
 		ep.Name = epname
 		err := f.cli.Delete(ctx, &ep)
 		assert.NoError(t, client.IgnoreNotFound(err))
@@ -803,9 +843,10 @@ spec:
 	err := f.cli.Create(ctx, ing)
 	require.NoError(t, err)
 
+	namespace := ing.Namespace
 	t.Cleanup(func() {
 		ing := networking.Ingress{}
-		ing.Namespace = "default"
+		ing.Namespace = namespace
 		ing.Name = name
 		err := f.cli.Delete(ctx, &ing)
 		assert.NoError(t, client.IgnoreNotFound(err))
@@ -919,11 +960,12 @@ spec:
 	err := f.cli.Create(ctx, gw)
 	require.NoError(t, err)
 
+	namespace := gw.GetNamespace()
 	t.Cleanup(func() {
 		gw := unstructured.Unstructured{}
 		gw.SetAPIVersion(api)
 		gw.SetKind("Gateway")
-		gw.SetNamespace("default")
+		gw.SetNamespace(namespace)
 		gw.SetName(name)
 		err := f.cli.Delete(ctx, &gw)
 		assert.NoError(t, client.IgnoreNotFound(err))
@@ -982,11 +1024,12 @@ spec:
 	err := f.cli.Create(ctx, route)
 	require.NoError(t, err)
 
+	namespace := route.GetNamespace()
 	t.Cleanup(func() {
 		route := unstructured.Unstructured{}
 		route.SetAPIVersion(api)
 		route.SetKind("HTTPRoute")
-		route.SetNamespace("default")
+		route.SetNamespace(namespace)
 		route.SetName(name)
 		err := f.cli.Delete(ctx, &route)
 		assert.NoError(t, client.IgnoreNotFound(err))
@@ -1050,11 +1093,12 @@ spec:
 	err := f.cli.Create(ctx, route)
 	require.NoError(t, err)
 
+	namespace := route.GetNamespace()
 	t.Cleanup(func() {
 		route := unstructured.Unstructured{}
 		route.SetAPIVersion(api)
 		route.SetKind("TLSRoute")
-		route.SetNamespace("default")
+		route.SetNamespace(namespace)
 		route.SetName(name)
 		err := f.cli.Delete(ctx, &route)
 		assert.NoError(t, client.IgnoreNotFound(err))
@@ -1114,11 +1158,12 @@ spec:
 	err := f.cli.Create(ctx, route)
 	require.NoError(t, err)
 
+	namespace := route.GetNamespace()
 	t.Cleanup(func() {
 		route := unstructured.Unstructured{}
 		route.SetAPIVersion(api)
 		route.SetKind("TCPRoute")
-		route.SetNamespace("default")
+		route.SetNamespace(namespace)
 		route.SetName(name)
 		err := f.cli.Delete(ctx, &route)
 		assert.NoError(t, client.IgnoreNotFound(err))

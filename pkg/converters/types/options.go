@@ -50,6 +50,8 @@ type ConverterOptions struct {
 	HasGateway       bool
 	HasTLSRoute      bool
 	HasTCPRoute      bool
+	// PrivateNamespace can't be referenced, see the cache's privateNamespace
+	PrivateNamespace string
 }
 
 // DynamicConfig ...

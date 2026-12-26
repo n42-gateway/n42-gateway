@@ -60,6 +60,7 @@ The following command-line options are supported:
 | [`--publish-address`](#publish-address)                 | list of hostname/IP        |                         | v0.15 |
 | [`--publish-service`](#publish-service)                 | namespace/servicename      |                         |       |
 | [`--rate-limit-update`](#rate-limit-update)             | uploads per second (float) | `0.5`                   |       |
+| [`--rbac-check-timeout`](#rbac-check-timeout)           | time                       | `30s`                   | v0.18 |
 | [`--ready-check-path`](#stats)                          | path                       | `/readyz`               | v0.15 |
 | [`--reload-interval`](#reload-interval)                 | time                       | `0`                     | v0.13 |
 | [`--reload-retry`](#reload-retry)                       | time                       | `30s`                   | v0.15 |
@@ -85,7 +86,8 @@ The following command-line options are supported:
 | [`--watch-gateway`](#watch-gateway)                     | [true\|false]              | `true`                  | v0.13 |
 | [`--watch-ingress`](#watch-ingress)                     | [true\|false]              | `true`                  | v0.17 |
 | [`--watch-ingress-without-class`](#ingress-class)       | [true\|false]              | `false`                 | v0.12 |
-| [`--watch-namespace`](#watch-namespace)                 | namespace                  | all namespaces          |       |
+| [`--watch-namespace`](#watch-namespace)                 | namespace (deprecated)     | all namespaces          |       |
+| [`--watch-namespaces`](#watch-namespaces)               | namespace[,namespace...]   | all namespaces          | v0.18 |
 
 ---
 
@@ -121,6 +123,12 @@ See also:
 ingress resource of another namespace. The default behavior is to deny such cross namespace reading.
 This adds a breaking change from `v0.4` to `v0.5` on `n42-gateway.github.io/auth-tls-secret`
 annotation, where cross namespace reading were allowed without any configuration.
+
+`--allow-cross-namespace` only allows references to resources in other namespaces. It doesn't
+change which namespaces are watched: that's all namespaces by default, or the ones listed in
+[`--watch-namespaces`](#watch-namespaces). When `--watch-namespaces` is used, a cross namespace
+reference must point into one of the listed namespaces. A reference to any other namespace is
+ignored, and an error naming the reference is logged.
 
 See also:
 
@@ -560,6 +568,18 @@ See also [`--reload-interval`](#reload-interval).
 
 ---
 
+### rbac-check-timeout
+
+* `--rbac-check-timeout`
+
+How long a startup RBAC check keeps trying to validate access. Default is `30s`; use `0` to check
+only once.
+
+A namespace that is denied for good delays every start of the controller by the timeout. Fix
+its permissions, or remove it from `--watch-namespaces`.
+
+---
+
 ### reload-interval
 
 * `--reload-interval`
@@ -939,6 +959,39 @@ Enables Ingress API watch and parse. This option is enabled by default. Add `--w
 
 * `--watch-namespace`
 
+**Deprecated:** `--watch-namespace` will be removed in a future release, use
+[`--watch-namespaces`](#watch-namespaces) instead. `--watch-namespace=team-a` behaves the same as
+`--watch-namespaces=team-a`, and the controller logs a deprecation message on startup. If both
+options are used, the namespaces of both are watched and the controller logs a warning.
+
 By default the proxy will be configured using all namespaces from the Kubernetes cluster. Use
 `--watch-namespace` with the name of a namespace to watch and build the configuration of a
 single namespace.
+
+---
+
+### watch-namespaces
+
+* `--watch-namespaces`
+
+By default the proxy is configured from all namespaces of the Kubernetes cluster. Use
+`--watch-namespaces` with a comma-separated list of namespaces, for example
+`--watch-namespaces=team-a,team-b`, to build the configuration from these namespaces only. The
+controller also reads its own namespace, which comes from the `POD_NAMESPACE` envvar and must be
+set. The controller can then run with a RoleBinding in each listed namespace instead of a
+ClusterRole that can read every Secret in the cluster, see the Helm chart's
+[namespaced RBAC](https://github.com/n42-gateway/charts/blob/master/n42-gateway/README.md#watching-a-list-of-namespaces) option.
+Cluster-scoped resources, such as IngressClasses, still need a ClusterRole.
+
+On startup the controller checks its permissions, retrying for up to
+[`--rbac-check-timeout`](#rbac-check-timeout). If, after the timeout, a watched namespace still
+has no access, the controller logs a warning, and the other namespaces are still served. If the controller has insufficient access to serve Ingress and Gateway objects, it will exit. If the controller has too much access, it will log a warning.
+
+Secrets and Services named on the command line, such as
+[`--default-ssl-certificate`](#default-ssl-certificate), or in the global ConfigMap must be in the
+controller namespace or in a watched namespace. References from Ingress and Gateway resources
+can only point to watched namespaces. A Gateway API reference into another namespace also needs a ReferenceGrant there.
+
+See also:
+
+* [`--allow-cross-namespace`](#allow-cross-namespace) command-line option

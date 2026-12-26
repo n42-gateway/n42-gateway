@@ -30,6 +30,7 @@ func NewOptions() *Options {
 		WaitBeforeUpdate:        200 * time.Millisecond,
 		ReloadRetry:             30 * time.Second,
 		ResyncPeriod:            10 * time.Hour,
+		RBACCheckTimeout:        30 * time.Second,
 		WatchNamespace:          corev1.NamespaceAll,
 		StatsCollectProcPeriod:  500 * time.Millisecond,
 		HealthzAddr:             ":10254",
@@ -90,6 +91,8 @@ type Options struct {
 	WaitBeforeUpdate         time.Duration
 	ResyncPeriod             time.Duration
 	WatchNamespace           string
+	WatchNamespaces          string
+	RBACCheckTimeout         time.Duration
 	StatsCollectProcPeriod   time.Duration
 	HealthzAddr              string
 	HealthzURL               string
@@ -365,7 +368,16 @@ func (o *Options) AddFlags(fs *flag.FlagSet) {
 	)
 
 	fs.StringVar(&o.WatchNamespace, "watch-namespace", o.WatchNamespace, ""+
-		"Namespace to watch for Ingress. Default is to watch all namespaces.",
+		"DEPRECATED: use --watch-namespaces instead. Namespace to watch for Ingress.",
+	)
+
+	fs.DurationVar(&o.RBACCheckTimeout, "rbac-check-timeout", o.RBACCheckTimeout, ""+
+		"How long the startup RBAC check retries while some access is denied, for "+
+		"permissions created at the same time as the controller. Use 0 to check once.",
+	)
+
+	fs.StringVar(&o.WatchNamespaces, "watch-namespaces", o.WatchNamespaces, ""+
+		"Comma-separated list of namespaces to watch. Default is to watch all namespaces.",
 	)
 
 	fs.DurationVar(&o.StatsCollectProcPeriod, "stats-collect-processing-period", o.StatsCollectProcPeriod, ""+
