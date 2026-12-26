@@ -184,6 +184,22 @@ func TestValidators(t *testing.T) {
 			expValue: "GET,POST",
 			expOK:    true,
 		},
+		ingtypes.BackCorsAllowMethods + " wildcard": {
+			key:      ingtypes.BackCorsAllowMethods,
+			value:    "*",
+			expValue: "*",
+			expOK:    true,
+		},
+		ingtypes.BackCorsAllowMethods + " wildcard in a list": {
+			key:        ingtypes.BackCorsAllowMethods,
+			value:      "GET,*",
+			expLogging: "WARN ignoring invalid cors methods on ingress 'default/ing': GET,*",
+		},
+		ingtypes.BackCorsAllowMethods + " more than one wildcard": {
+			key:        ingtypes.BackCorsAllowMethods,
+			value:      "**",
+			expLogging: "WARN ignoring invalid cors methods on ingress 'default/ing': **",
+		},
 		ingtypes.BackCorsAllowMethods + " invalid separator": {
 			key:        ingtypes.BackCorsAllowMethods,
 			value:      "GET;POST",
