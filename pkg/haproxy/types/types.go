@@ -852,8 +852,16 @@ type BackendRedirect struct {
 	Scheme   string
 	Hostname string
 	Path     string
-	Port     int
+	Port     int // see Backend.RedirectPorts() if zero
 	Code     int
+}
+
+// BackendRedirectPort has the port of a redirect location and the rendered name
+// of the frontends using it. Port is zero if it should be omitted. Frontends is
+// empty if all of them use the same port.
+type BackendRedirectPort struct {
+	Port      int
+	Frontends []string
 }
 
 // AccessConfig ...

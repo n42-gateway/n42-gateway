@@ -365,6 +365,39 @@ func (b *Backend) createPathsMaps() []*BackendPathsMaps {
 	return pathsMaps
 }
 
+// RedirectPorts returns the ports used in the location of the backend redirect.
+// A redirect without scheme and port should preserve the port of the frontend
+// that received the request, so there is one item for each distinct port. The
+// default ports, 80 on HTTP and 443 on HTTPS, are omitted from the location.
+func (b *Backend) RedirectPorts() []*BackendRedirectPort {
+	if b.Redirect.Scheme != "" || b.Redirect.Port > 0 {
+		return []*BackendRedirectPort{{Port: b.Redirect.Port}}
+	}
+	var ports []*BackendRedirectPort
+	for _, path := range b.Paths {
+		frontend := path.Host.Frontend
+		port := int(frontend.Port())
+		if (frontend.IsHTTPS && port == 443) || (!frontend.IsHTTPS && port == 80) {
+			port = 0
+		}
+		i := slices.IndexFunc(ports, func(p *BackendRedirectPort) bool { return p.Port == port })
+		if i < 0 {
+			i = len(ports)
+			ports = append(ports, &BackendRedirectPort{Port: port})
+		}
+		if !slices.Contains(ports[i].Frontends, frontend.RenderedName) {
+			ports[i].Frontends = append(ports[i].Frontends, frontend.RenderedName)
+		}
+	}
+	if len(ports) == 0 {
+		return []*BackendRedirectPort{{}}
+	}
+	if len(ports) == 1 {
+		ports[0].Frontends = nil
+	}
+	return ports
+}
+
 var pathType = reflect.TypeFor[Path]()
 
 func (b *Backend) createPathConfig() map[string]*BackendPathConfig {
