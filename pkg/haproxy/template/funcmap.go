@@ -25,6 +25,8 @@ import (
 	"github.com/Masterminds/sprig/v3"
 	"github.com/imdario/mergo"
 	"k8s.io/klog/v2"
+
+	"github.com/jcmoraisjr/haproxy-ingress/pkg/utils"
 )
 
 func createFuncMap() gotemplate.FuncMap {
@@ -62,6 +64,9 @@ func createFuncMap() gotemplate.FuncMap {
 			// put in single quotes
 			// escape single quotes inside as ' "'" ' (without the spaces)
 			return "'" + strings.ReplaceAll(s, `'`, `'"'"'`) + "'"
+		},
+		"sanitize": func(s string) string {
+			return utils.ReplaceControlBytes(s)
 		},
 	}
 	if err := mergo.Merge(&fnc, sprig.TxtFuncMap()); err != nil {
