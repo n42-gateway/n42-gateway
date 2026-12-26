@@ -2,7 +2,7 @@ module github.com/jcmoraisjr/haproxy-ingress
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	dario.cat/mergo v1.0.2
