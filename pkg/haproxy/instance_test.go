@@ -1236,7 +1236,7 @@ frontend _front_http_8002
 				b.Redirect.Hostname = "another.local"
 			},
 			expected: `
-    http-request redirect location https://another.local%[path] code 302`,
+    http-request redirect location https://another.local%[pathq] code 302`,
 		},
 		"test72": {
 			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
@@ -1287,6 +1287,14 @@ sub.d1.local#/ path01
 ^d1\.local#/app(/dir) path02
 `,
 			},
+		},
+		"test74": {
+			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
+				b.Redirect.Scheme = "https"
+				b.Redirect.Code = 308
+			},
+			expected: `
+    http-request redirect location https://%[var(req.host)]%[pathq] code 308`,
 		},
 	}
 	for name, test := range testCases {
