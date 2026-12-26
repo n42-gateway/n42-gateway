@@ -26,6 +26,7 @@ import (
 	"testing"
 
 	"github.com/kylelemons/godebug/diff"
+	"github.com/stretchr/testify/assert"
 	api "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	networking "k8s.io/api/networking/v1"
@@ -2518,6 +2519,27 @@ WARN skipping redeclared ssl-passthrough root path on Ingress 'default/echo2a'
 `)
 }
 
+func TestSyncMissingFrontend(t *testing.T) {
+	c := setup(t)
+	defer c.teardown()
+
+	// AlwaysTLS=true and ingress without TLS defers HTTPS frontend creation.
+	// UseProxyProto=true should configure AcceptProxy in both frontends.
+	c.cache.Changed.GlobalConfigMapDataNew = map[string]string{
+		ingtypes.HostSSLAlwaysAddHTTPS: "true",
+		ingtypes.FrontUseProxyProtocol: "true",
+	}
+
+	_, _ = c.createSvc1("default/echo1", "http:8080", "172.17.1.101")
+	c.Sync(
+		c.createIng1("default/echo1", "echo1.example.com", "/", "echo1:8080"),
+	)
+
+	f := c.hconfig.Frontends()
+	assert.True(t, f.AcquireFrontend(TestPortHTTP, false).AcceptProxy, "http proxy")
+	assert.True(t, f.AcquireFrontend(TestPortHTTPS, true).AcceptProxy, "https proxy")
+}
+
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
  *
  *  BUILDERS
@@ -2833,6 +2855,7 @@ func (u *updaterMock) UpdateTCPHostConfig(tcpPort *hatypes.TCPServicePort, tcpHo
 }
 
 func (u *updaterMock) UpdateFrontConfig(front *hatypes.Frontend, mapper *annotations.Mapper, localPorts bool) {
+	front.AcceptProxy = mapper.Get(ingtypes.FrontUseProxyProtocol).Bool()
 }
 
 func (u *updaterMock) UpdateHostConfig(host *hatypes.Host, mapper *annotations.Mapper) {

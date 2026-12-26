@@ -419,7 +419,7 @@ func (c *converter) syncIngressHTTP(source *annotations.Source, ing *networking.
 		c.logger.Warn("skipping %v configuration: %s", source, err.Error())
 		return
 	}
-	defer c.syncMissingFrontends(f)
+	defer c.syncMissingFrontends(f, source, annFront, annHost)
 	if ing.Spec.DefaultBackend != nil {
 		svcName, svcPort, err := readServiceNamePort(ing.Spec.DefaultBackend)
 		if err == nil {
@@ -587,8 +587,7 @@ func (c *converter) syncIngressHTTP(source *annotations.Source, ing *networking.
 	}
 }
 
-func (c *converter) syncMissingFrontends(f *frontend) {
-	var https *hatypes.Frontend
+func (c *converter) syncMissingFrontends(f *frontend, source *annotations.Source, annFront, annHost map[string]string) {
 	// sorted hostnames keep path IDs stable, avoiding unnecessary reloads
 	for _, hostname := range slices.Sorted(maps.Keys(f.hosts)) {
 		host := f.hosts[hostname]
@@ -606,13 +605,14 @@ func (c *converter) syncMissingFrontends(f *frontend) {
 			}
 		}
 		if f.alwaysTLS || host.innerHTTPS != nil {
-			if https == nil {
-				https = c.haproxy.Frontends().AcquireFrontend(f.httpsPort, true)
-			}
-			addPaths(https.AcquireHost(hostname))
+			// reassigning host fills host.innerHTTPS in case it is missing, and also ensures f.innerHTTPS assigned
+			host = f.AcquireHostHTTPS(hostname)
+			addPaths(host.innerHTTPS)
 			for _, srcpath := range slices.Concat(host.paths, host.links, host.redir) {
 				srcpath.HasHTTPS = true
 			}
+			_ = c.addFrontAnnotations(f, f.innerHTTPS, source, annFront)
+			_ = c.addHostAnnotations(host.innerHTTPS, source, annHost)
 		}
 		if f.innerHTTPPass != nil {
 			addPaths(f.innerHTTPPass.AcquireHost(hostname))
