@@ -168,8 +168,8 @@ Some of the steps require new command-line options from the v0.17 release for a 
 
     ```yaml
     controller:
-      # this attribute defaults to "n42-gateway", so only needed if already declared
-      ingressClass: n42-gateway # ingressClass should match controller.extraArgs.configuration-class from the n42-gateway-overrides-values.yaml file in the strategy 1
+      # this attribute defaults to "n42", so only needed if already declared
+      ingressClass: n42 # ingressClass should match controller.extraArgs.configuration-class from the n42-gateway-overrides-values.yaml file in the strategy 1
     ```
 
     N42 Gateway uses `n42gateway` as the metrics name prefix. Configure the `n42-gateway-values.yaml` file if you want to preserve backward compatible metrics name:
@@ -223,8 +223,8 @@ Some of the steps require new command-line options from the v0.17 release for a 
     > The class name should match the deployed N42 Ingress or Gateway class resource, and also the `--configuration-class` command-line option from the HAProxy Ingress deployment
 
     ```bash
-    kubectl patch ingress <ingress-name> -p '{"spec":{"ingressClassName":"n42-gateway"}}' --type merge
-    kubectl patch gateway <gateway-name> -p '{"spec":{"gatewayClassName":"n42-gateway"}}' --type merge
+    kubectl patch ingress <ingress-name> -p '{"spec":{"ingressClassName":"n42"}}' --type merge
+    kubectl patch gateway <gateway-name> -p '{"spec":{"gatewayClassName":"n42"}}' --type merge
     ```
 
     Check if the new N42 Gateway controller found the resource, and also the former HAProxy Ingress controller didn't remove it from its configuration.
