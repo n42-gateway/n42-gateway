@@ -189,6 +189,33 @@ func TestBackends(t *testing.T) {
     http-after-response set-header Vary %[res.fhdr(Vary)],Origin if cors_allow_origin0 { res.hdr(Vary) -m found } !{ res.hdr(Vary) -m str "Origin" }
     http-after-response set-header Vary Origin if cors_allow_origin0 !{ res.hdr(Vary) -m found }`,
 		},
+		"test07escape": {
+			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
+				config := hatypes.Cors{
+					Enabled:       true,
+					AllowOrigin:   []string{"https://d11.local"},
+					AllowHeaders:  "X$Bacon,X%Value,X'Probs",
+					AllowMethods:  "GET, PUT, POST, DELETE, PATCH, OPTIONS",
+					ExposeHeaders: `X$Bacon,X%Value,X'Probs,X\"`,
+					MaxAge:        86400,
+				}
+				h.FindPath("/")[0].Cors = config
+			},
+			path: []string{"/"},
+			expected: `
+    http-request set-var(txn.hdr_origin) req.hdr(Origin) if { req.hdr(Origin) -m found }
+    http-request set-var(txn.hdr_cors_method) req.fhdr(Access-Control-Request-Method) if { req.fhdr(Access-Control-Request-Method) -m found }
+    http-request set-var(txn.hdr_cors_headers) req.fhdr(Access-Control-Request-Headers) if { req.fhdr(Access-Control-Request-Headers) -m found }
+    http-request set-var(txn.cors_max_age) str(86400) if METH_OPTIONS
+    http-request use-service lua.send-cors-preflight if METH_OPTIONS
+    acl cors_allow_origin0 var(txn.hdr_origin) -m str https://d11.local
+    http-after-response set-header Access-Control-Allow-Origin %[var(txn.hdr_origin)] if cors_allow_origin0
+    http-after-response set-header Access-Control-Allow-Methods "GET, PUT, POST, DELETE, PATCH, OPTIONS" if cors_allow_origin0
+    http-after-response set-header Access-Control-Allow-Headers "X\$Bacon,X%%Value,X'Probs" if cors_allow_origin0
+    http-after-response set-header Access-Control-Expose-Headers "X\$Bacon,X%%Value,X'Probs,X\\\"" if cors_allow_origin0
+    http-after-response set-header Vary %[res.fhdr(Vary)],Origin if cors_allow_origin0 { res.hdr(Vary) -m found } !{ res.hdr(Vary) -m str "Origin" }
+    http-after-response set-header Vary Origin if cors_allow_origin0 !{ res.hdr(Vary) -m found }`,
+		},
 		"test08": {
 			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
 				config := hatypes.Cors{
