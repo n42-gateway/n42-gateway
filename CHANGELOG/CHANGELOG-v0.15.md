@@ -6,6 +6,10 @@
   * [Upgrading with embedded Acme](#upgrading-with-embedded-acme)
   * [Upgrading with custom repositories](#upgrading-with-custom-repositories)
 * [Contributors](#contributors)
+* [v0.15.8](#v0158)
+  * [Reference](#reference-r8)
+  * [Release notes](#release-notes-r8)
+  * [Fixes and improvements](#fixes-and-improvements-r8)
 * [v0.15.7](#v0157)
   * [Reference](#reference-r7)
   * [Release notes](#release-notes-r7)
@@ -164,6 +168,47 @@ See the full syntax and default values in the [README.md](https://github.com/hap
 * RT ([hedgieinsocks](https://github.com/hedgieinsocks))
 * tomklapka ([tomklapka](https://github.com/tomklapka))
 * Tomasz Zurkowski ([doriath](https://github.com/doriath))
+
+# v0.15.8
+
+## Reference (r8)
+
+* Changelog and release notes: [v0.15.8](https://github.com/n42-gateway/n42-gateway/blob/master/CHANGELOG/CHANGELOG-v0.15.md#v0158)
+* Release date: `2026-12-27`
+* Helm chart: `--version 0.15.8`
+* Image (Quay): `quay.io/jcmoraisjr/haproxy-ingress:v0.15.8`
+* Image (Docker Hub): `docker.io/jcmoraisjr/haproxy-ingress:v0.15.8`
+* Embedded HAProxy version: `2.6.38`
+* GitHub release: `https://github.com/n42-gateway/n42-gateway/releases/tag/v0.15.8`
+
+## Release notes (r8)
+
+This release fixes known vulnerabilities found on v0.15 branch:
+
+- EZO Labs Security ([@superbot-helper](https://github.com/superbot-helper)) reported the ability of an authenticated user with Ingress write permission on any namespace to redirect any request to an arbitrary backend server. This is a critical vulnerability, roughly CVSS 9. A CVE will be issued shortly through GitHub Security Advisory.
+- Update base image and Go, which fixes a number of reported CVEs on OS libraries, Go's stdlib and dependencies.
+
+Other updates:
+
+- Update embedded HAProxy from 2.6.36 to 2.6.38 - we missed 2.6.39, already released, due to the missing of a pre-built image when this release was being prepared.
+- Fix the address status of an Ingress that moved to another controller's class: the controller that lost it no longer overwrites the new controller's address. [#1622](https://github.com/n42-gateway/n42-gateway/pull/1622) ([@dirtyvanity](https://github.com/dirtyvanity))
+
+Dependencies:
+
+- embedded haproxy from 2.6.36 to 2.6.38
+- go from 1.26.11 to 1.26.12
+
+## Fixes and improvements (r8)
+
+New fixes and improvements since `v0.15.7`:
+
+* fix: leave ingress status alone after its class moves to another controller [#1622](https://github.com/n42-gateway/n42-gateway/pull/1622) (jcmoraisjr)
+* test: improve rewrite-url tests [#1626](https://github.com/n42-gateway/n42-gateway/pull/1626) (jcmoraisjr)
+* bump embedded haproxy from 2.6.36 to 2.6.39 [63d5e43](https://github.com/n42-gateway/n42-gateway/commit/63d5e43637847442c34e9f3fcace0cdd0968f6ee) (Joao Morais)
+* bump go from 1.26.11 to 1.26.12 [6617f2a](https://github.com/n42-gateway/n42-gateway/commit/6617f2a5f47bad8891c5d240cf3b7381a9d87abe) (Joao Morais)
+* bump dependencies [c8166c4](https://github.com/n42-gateway/n42-gateway/commit/c8166c41fac49dd08cf14d1456b97c3a7a783ba3) (Joao Morais)
+* revert embedded haproxy version from 2.6.39 to 2.6.38 [16f9594](https://github.com/n42-gateway/n42-gateway/commit/16f95942f25fbcaa04c60eada2eff7a3f6f3fd90) (Joao Morais)
+* fix: filter host and path using control bytes [#1672](https://github.com/n42-gateway/n42-gateway/pull/1672) (jcmoraisjr)
 
 # v0.15.7
 
