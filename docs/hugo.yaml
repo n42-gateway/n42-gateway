@@ -8,6 +8,9 @@ enableGitInfo: true
 
 security:
   allowContent: ['.*'] ## TODO: still using .html in /content
+  node:
+    permissions:
+      allowRead: ['*']
 
 module:
   hugoVersion:
