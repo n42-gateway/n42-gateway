@@ -3,12 +3,14 @@ title: "Migration Guide"
 linkTitle: "Migration Guide"
 weight: 3
 description: >
-  Guide for migrating existing HAProxy Ingress deployments to N42 Gateway.
+  Guides for migrating existing HAProxy Ingress or kubernetes/ingress-nginx deployments to N42 Gateway.
 ---
 
 N42 Gateway is the continuation of the HAProxy Ingress project. The rename does not introduce architectural changes, compatibility breaks, or changes in project direction, but it does affect component names, image repositories, chart locations, and other deployment artifacts.
 
 This guide describes the available migration paths and the changes operators should be aware of before upgrading existing installations.
+
+> [!NB] Migrating from [kubernetes/ingress-nginx](https://github.com/kubernetes/ingress-nginx) instead of HAProxy Ingress? See the dedicated [Migrating from ingress-nginx]({{% relref "/docs/migration-guide/ingress-nginx" %}}) guide for class, annotation and ConfigMap mapping, TLS, cutover and rollback.
 
 ## Before you start
 
