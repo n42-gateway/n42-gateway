@@ -3,6 +3,10 @@
 * [Major improvements](#major-improvements)
 * [Upgrade notes - read before upgrade from v0.16!](#upgrade-notes)
 * [Contributors](#contributors)
+* [v0.17.1](#v0171)
+  * [Reference](#reference-r1)
+  * [Release notes](#release-notes-r1)
+  * [Fixes and Improvements](#fixes-and-improvements-r1)
 * [v0.17.0](#v0170)
   * [Reference](#reference-r0)
   * [Release notes](#release-notes-r0)
@@ -86,6 +90,69 @@ A refactor was made on internal HAProxy model to support multiple HTTP(S) fronte
 * Silvio Knizek ([killermoehre](https://github.com/killermoehre))
 * Vladimir Kozhukalov ([kozhukalov](https://github.com/kozhukalov))
 * wzhiana ([wzhiana](https://github.com/wzhiana))
+
+# v0.17.1
+
+## Reference (r1)
+
+* Changelog and release notes: [v0.17.1](https://github.com/n42-gateway/n42-gateway/blob/master/CHANGELOG/CHANGELOG-v0.17.md#v0171)
+* Release date: `2026-12-27`
+* Helm chart: `--version 0.17.1`
+* Image (GHCR): `ghcr.io/n42-gateway/n42-gateway:v0.17.1`
+* Image (Quay): `quay.io/n42-gateway/n42-gateway:v0.17.1`
+* Embedded HAProxy version: `3.0.33`
+* GitHub release: `https://github.com/n42-gateway/n42-gateway/releases/tag/v0.17.1`
+
+## Release notes (r1)
+
+This release fixes known vulnerabilities found on v0.17 branch:
+
+- EZO Labs Security ([@superbot-helper](https://github.com/superbot-helper)) reported the ability of an authenticated user with Ingress write permission on any namespace to redirect any request to an arbitrary backend server. This is a critical vulnerability, roughly CVSS 9. A CVE will be issued shortly through GitHub Security Advisory.
+- Update base image and Go, which fixes a number of reported CVEs on OS libraries, Go's stdlib and dependencies.
+
+Other updates:
+
+- Update embedded HAProxy from 3.0.31 to 3.0.33 - we missed 3.0.35, already released, due to the missing of a pre-built image when this release was being prepared.
+- Fix hosts randomly answering 404 when `strict-host` is enabled and the host declares a `/` path with begin match (`pathType: ImplementationSpecific`). [#1610](https://github.com/n42-gateway/n42-gateway/pull/1610) ([@spnngl](https://github.com/spnngl))
+- Fix repeated HAProxy reloads when multiple TLS hosts are routed to the same Service. [#1611](https://github.com/n42-gateway/n42-gateway/pull/1611) ([@jseiden12](https://github.com/jseiden12))
+- `--reload-on-configmap-change` accepts the directory where the ConfigMap is mounted in the controller container, in the `namespace/name=/mount/dir` format. If declared, HAProxy is reloaded only after Kubernetes updates the mounted files. Without it HAProxy is still reloaded as soon as the ConfigMap changes, which usually happens before the files are updated. [#1614](https://github.com/n42-gateway/n42-gateway/pull/1614) ([@alilxxey](https://github.com/alilxxey))
+- Fix the address status of an Ingress that moved to another controller's class: the controller that lost it no longer overwrites the new controller's address. [#1620](https://github.com/n42-gateway/n42-gateway/pull/1620) ([@dirtyvanity](https://github.com/dirtyvanity))
+- Gateway API `RequestRedirect` filters now keep the request's query string in the `Location` header. [#1648](https://github.com/n42-gateway/n42-gateway/pull/1648) ([@imeerkhurram](https://github.com/imeerkhurram))
+- Gateway API: Service annotations, for example `config-backend` and `allowlist-source-range`, now apply to the backend of an HTTPRoute, TCPRoute or TLSRoute that attaches to more than 1 listener. Before, the converter reset these keys to their default values. [#1655](https://github.com/n42-gateway/n42-gateway/pull/1655) ([@thaniri](https://github.com/thaniri))
+- `cors-max-age` now rejects negative values and values that are too large. For these values, the controller logs a warning and uses the default value. Values such as `+5` and `007` are normalized to `5` and `7`. [#1662](https://github.com/n42-gateway/n42-gateway/pull/1662) ([@thaniri](https://github.com/thaniri))
+- Backend and Path scoped keys on the Service behind a passthrough TLSRoute are now applied. Services that already carry such keys, for example an allow list, will start to have them enforced. [#1664](https://github.com/n42-gateway/n42-gateway/pull/1664) ([@Adham-Kiwan](https://github.com/Adham-Kiwan))
+- `cors-allow-methods` now accepts `*`. The response then copies the method from the `Access-Control-Request-Method` request header. [#1663](https://github.com/n42-gateway/n42-gateway/pull/1663) ([@thaniri](https://github.com/thaniri))
+- Frontend scoped keys, like `use-proxy-protocol`, is applied on HTTPS frontends created via `ssl-always-add-https` and none of the ingress resources have TLS configured. Before this update, at least one of the ingress resources should have TLS configured in order to have frontend scoped keys applied, like `use-proxy-protocol`. [#1668](https://github.com/n42-gateway/n42-gateway/pull/1668) ([@jcmoraisjr](https://github.com/jcmoraisjr))
+
+Dependencies:
+
+- embedded haproxy from 3.0.31 to 3.0.33
+- go from 1.27.4 to 1.27.5
+- client-go from v0.37.2 to v0.37.4
+
+## Fixes and improvements (r1)
+
+New fixes and improvements since `v0.17.0`:
+
+* doc: fix description of response-del-headers and response-set-headers [#1577](https://github.com/n42-gateway/n42-gateway/pull/1577) (chitoku-k)
+* fix: don't override root path with strict-host default backend [#1610](https://github.com/n42-gateway/n42-gateway/pull/1610) (jcmoraisjr)
+* fix: stable path order of hosts sharing a backend [#1611](https://github.com/n42-gateway/n42-gateway/pull/1611) (jcmoraisjr)
+* fix: wait for mounted files on --reload-on-configmap-change [#1614](https://github.com/n42-gateway/n42-gateway/pull/1614) (jcmoraisjr)
+* fix: leave ingress status alone after its class moves to another controller [#1620](https://github.com/n42-gateway/n42-gateway/pull/1620) (jcmoraisjr)
+* test: improve rewrite-url tests [#1624](https://github.com/n42-gateway/n42-gateway/pull/1624) (jcmoraisjr)
+* fix: keep query string on gateway api redirects [#1648](https://github.com/n42-gateway/n42-gateway/pull/1648) (jcmoraisjr)
+* fix: Fix service annotations lost on Gateway Kinds when more than one listener is used [#1655](https://github.com/n42-gateway/n42-gateway/pull/1655) (jcmoraisjr)
+* docs: fix class names and default values that differ from the code [#1656](https://github.com/n42-gateway/n42-gateway/pull/1656) (jcmoraisjr)
+* fix: reject negative and out-of-range cors-max-age values [#1662](https://github.com/n42-gateway/n42-gateway/pull/1662) (jcmoraisjr)
+* fix(gateway): apply Service annotations to TLSRoute passthrough backends [#1664](https://github.com/n42-gateway/n42-gateway/pull/1664) (jcmoraisjr)
+* fix: accept the wildcard in cors-allow-methods [#1663](https://github.com/n42-gateway/n42-gateway/pull/1663) (jcmoraisjr)
+* fix: process frontend scoped keys on deferred frontend creation [#1668](https://github.com/n42-gateway/n42-gateway/pull/1668) (jcmoraisjr)
+* bump embedded haproxy from 3.0.31 to 3.0.35 [da50171](https://github.com/n42-gateway/n42-gateway/commit/da50171790876bcb0a27d433186dcd0089ab7fbd) (Joao Morais)
+* bump go from 1.27.4 to 1.27.5 [f43c573](https://github.com/n42-gateway/n42-gateway/commit/f43c573829b126d5e59ffa5330bb7ebeb50bbd35) (Joao Morais)
+* bump client-go from v0.37.2 to v0.37.4 [0d97b70](https://github.com/n42-gateway/n42-gateway/commit/0d97b701b6ade9398dc11b68fb63a4a7ca726edf) (Joao Morais)
+* bump dependencies [69bb1e5](https://github.com/n42-gateway/n42-gateway/commit/69bb1e5ff85eafc73f48cd28a51d6324e21029e6) (Joao Morais)
+* revert embedded haproxy version from 3.0.35 to 3.0.33 [2ba9f3c](https://github.com/n42-gateway/n42-gateway/commit/2ba9f3ca662e3717c115b57313d9adb8d8dd4c2c) (Joao Morais)
+* fix: filter host and path using control bytes [#1670](https://github.com/n42-gateway/n42-gateway/pull/1670) (jcmoraisjr)
 
 # v0.17.0
 
