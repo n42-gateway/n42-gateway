@@ -3,6 +3,10 @@
 * [Major improvements](#major-improvements)
 * [Upgrade notes - read before upgrade from v0.12!](#upgrade-notes)
 * [Contributors](#contributors)
+* [v0.13.23](#v01323)
+  * [Reference](#reference-r23)
+  * [Release notes](#release-notes-r23)
+  * [Fixes and improvements](#fixes-and-improvements-r23)
 * [v0.13.22](#v01322)
   * [Reference](#reference-r22)
   * [Release notes](#release-notes-r22)
@@ -163,6 +167,39 @@ Breaking backward compatibility from v0.12
 * Roman Gherta ([rgherta](https://github.com/rgherta))
 * ssanders1449 ([ssanders1449](https://github.com/ssanders1449))
 * Wojciech Chojnowski ([DCkQ6](https://github.com/DCkQ6))
+
+# v0.13.23
+
+## Reference (r23)
+
+* Changelog and release notes: [v0.13.23](https://github.com/n42-gateway/n42-gateway/blob/master/CHANGELOG/CHANGELOG-v0.13.md#v01323)
+* Release date: `2026-12-27`
+* Helm chart: `--version 0.13.23`
+* Image (Quay): `quay.io/jcmoraisjr/haproxy-ingress:v0.13.23`
+* Image (Docker Hub): `docker.io/jcmoraisjr/haproxy-ingress:v0.13.23`
+* Embedded HAProxy version: `2.4.36`
+* GitHub release: `https://github.com/n42-gateway/n42-gateway/releases/tag/v0.13.23`
+
+## Release notes (r23)
+
+This release fixes known vulnerabilities found on v0.13 branch:
+
+- EZO Labs Security ([@superbot-helper](https://github.com/superbot-helper)) reported the ability of an authenticated user with Ingress write permission on any namespace to redirect any request to an arbitrary backend server. This is a critical vulnerability, roughly CVSS 9. A CVE will be issued shortly through GitHub Security Advisory.
+- Update base image and Go, which fixes a number of reported CVEs on OS libraries, Go's stdlib and dependencies.
+
+This is the last release of v0.13 branch. Update to a newer version if still using HAProxy Ingress v0.13.
+
+Dependencies:
+
+- go from 1.26.11 to 1.26.12
+
+## Fixes and improvements (r23)
+
+Fixes and improvements since `v0.13.22`:
+
+* bump go from 1.26.11 to 1.26.12 [14e6bca](https://github.com/n42-gateway/n42-gateway/commit/14e6bca931fc5ff8219d9c9298addc01c5303bd4) (Joao Morais)
+* bump dependencies [9c04567](https://github.com/n42-gateway/n42-gateway/commit/9c0456758f8166a1e7cceaff9d2c8d559d133048) (Joao Morais)
+* fix: filter host and path using control bytes [#1674](https://github.com/n42-gateway/n42-gateway/pull/1674) (jcmoraisjr)
 
 # v0.13.22
 
