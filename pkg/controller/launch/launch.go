@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"time"
 
+	"k8s.io/client-go/discovery"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
@@ -103,6 +104,14 @@ func RunWebhook(cfg *config.Config) error {
 	// a negative port starts no server and zero picks another port, and the pod still gets ready
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("invalid --webhook-addr port: %d is not between 1 and 65535", port)
+	}
+
+	dc, err := discovery.NewDiscoveryClientForConfig(cfg.KubeConfig)
+	if err != nil {
+		return fmt.Errorf("unable to create discovery client: %w", err)
+	}
+	if err := webhook.CheckServerVersion(dc); err != nil {
+		return err
 	}
 
 	launchLog.Info("configuring webhook manager")

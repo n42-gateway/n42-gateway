@@ -17,11 +17,16 @@ limitations under the License.
 package webhook
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/version"
+	fakediscovery "k8s.io/client-go/discovery/fake"
+	k8stesting "k8s.io/client-go/testing"
 	"k8s.io/utils/ptr"
 )
 
@@ -85,4 +90,61 @@ func TestNewValidatingWebhookConfiguration(t *testing.T) {
 	assert.Equal(t, ptr.To(int32(5)), wh.TimeoutSeconds)
 	assert.Equal(t, ptr.To(admissionregistrationv1.SideEffectClassNone), wh.SideEffects)
 	assert.Equal(t, []string{"v1"}, wh.AdmissionReviewVersions)
+}
+
+func TestCheckServerVersion(t *testing.T) {
+	testCases := map[string]struct {
+		gitVersion string
+		err        error
+		expOld     bool
+		expErr     string
+	}{
+		"oldest supported by the controller": {
+			gitVersion: "v1.23.5",
+			expOld:     true,
+			expErr:     "the webhook needs Kubernetes 1.30 or newer: the API server runs v1.23.5, which drops the match conditions of the webhook configuration",
+		},
+		"one before the first supported": {
+			gitVersion: "v1.29.15",
+			expOld:     true,
+			expErr:     "the webhook needs Kubernetes 1.30 or newer: the API server runs v1.29.15, which drops the match conditions of the webhook configuration",
+		},
+		"first supported": {
+			gitVersion: "v1.30.0",
+		},
+		"managed cluster suffix": {
+			gitVersion: "v1.30.5-gke.1014001",
+		},
+		"latest": {
+			gitVersion: "v1.35.0",
+		},
+		"unknown version": {
+			gitVersion: "unknown",
+			expErr:     `parsing the version of the API server: could not parse "unknown" as version`,
+		},
+		"discovery error": {
+			err:    errors.New("connection refused"),
+			expErr: "reading the version of the API server: connection refused",
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			dc := &fakediscovery.FakeDiscovery{
+				Fake:               &k8stesting.Fake{},
+				FakedServerVersion: &version.Info{GitVersion: test.gitVersion},
+			}
+			if test.err != nil {
+				dc.AddReactor("get", "version", func(k8stesting.Action) (bool, runtime.Object, error) {
+					return true, nil, test.err
+				})
+			}
+			err := CheckServerVersion(dc)
+			if test.expErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.EqualError(t, err, test.expErr)
+			assert.Equal(t, test.expOld, errors.Is(err, ErrServerTooOld))
+		})
+	}
 }

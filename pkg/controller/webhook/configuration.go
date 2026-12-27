@@ -17,8 +17,13 @@ limitations under the License.
 package webhook
 
 import (
+	"errors"
+	"fmt"
+
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/version"
+	"k8s.io/client-go/discovery"
 	"k8s.io/utils/ptr"
 )
 
@@ -26,6 +31,24 @@ const (
 	WebhookName = "validate.n42-gateway.github.io"
 	WebhookPath = "/validate"
 )
+
+var ErrServerTooOld = errors.New("the webhook needs Kubernetes 1.30 or newer")
+
+// availability: an older API server stores the webhook configuration without its match conditions, so with Fail the webhook blocks the creation of its own certificate
+func CheckServerVersion(dc discovery.ServerVersionInterface) error {
+	info, err := dc.ServerVersion()
+	if err != nil {
+		return fmt.Errorf("reading the version of the API server: %w", err)
+	}
+	serverVersion, err := version.ParseGeneric(info.GitVersion)
+	if err != nil {
+		return fmt.Errorf("parsing the version of the API server: %w", err)
+	}
+	if !serverVersion.AtLeast(version.MajorMinor(1, 30)) {
+		return fmt.Errorf("%w: the API server runs %s, which drops the match conditions of the webhook configuration", ErrServerTooOld, info.GitVersion)
+	}
+	return nil
+}
 
 // the Helm chart has its own copy of the rules and of the match conditions, so a change here must go there too
 func Rules() []admissionregistrationv1.RuleWithOperations {

@@ -17,11 +17,15 @@ limitations under the License.
 package launch
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"k8s.io/client-go/rest"
 
 	"github.com/n42-gateway/n42-gateway/pkg/controller/config"
+	"github.com/n42-gateway/n42-gateway/pkg/controller/webhook"
 )
 
 func TestRunWebhookOnlyInWebhookMode(t *testing.T) {
@@ -65,4 +69,14 @@ func TestRunWebhookInvalidAddr(t *testing.T) {
 			assert.EqualError(t, err, test.expErr)
 		})
 	}
+}
+
+func TestRunWebhookOldServer(t *testing.T) {
+	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"major":"1","minor":"23","gitVersion":"v1.23.5"}`))
+	}))
+	t.Cleanup(apiServer.Close)
+	err := RunWebhook(&config.Config{Mode: config.ModeWebhook, WebhookAddr: ":8443", KubeConfig: &rest.Config{Host: apiServer.URL}})
+	assert.ErrorIs(t, err, webhook.ErrServerTooOld)
 }
