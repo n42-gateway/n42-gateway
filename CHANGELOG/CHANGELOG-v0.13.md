@@ -184,7 +184,7 @@ Breaking backward compatibility from v0.12
 
 This release fixes known vulnerabilities found on v0.13 branch:
 
-- EZO Labs Security ([@superbot-helper](https://github.com/superbot-helper)) reported the ability of an authenticated user with Ingress write permission on any namespace to redirect any request to an arbitrary backend server. This is a critical vulnerability, roughly CVSS 9. A CVE will be issued shortly through GitHub Security Advisory.
+- EZO Labs Security ([@superbot-helper](https://github.com/superbot-helper)) and Özgün Kültekin ([@oz9un](https://github.com/oz9un)) reported the ability of an authenticated user with Ingress write permission on any namespace to redirect any request to an arbitrary backend server. This is a critical vulnerability, roughly CVSS 9. A CVE will be issued shortly through GitHub Security Advisory.
 - Update base image and Go, which fixes a number of reported CVEs on OS libraries, Go's stdlib and dependencies.
 
 This is the last release of v0.13 branch. Update to a newer version if still using HAProxy Ingress v0.13.
