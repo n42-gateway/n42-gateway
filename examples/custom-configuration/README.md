@@ -1,6 +1,6 @@
 # Customize the HAProxy configuration
 
-This example uses a [ConfigMap](https://kubernetes.io/docs/user-guide/configmap/) to customize the HAProxy configuration.
+This example uses a [ConfigMap](https://kubernetes.io/docs/concepts/configuration/configmap/) to customize the HAProxy configuration.
 
 ## Prerequisites
 
@@ -10,7 +10,7 @@ Deploy only the tls-secret and the default backend from the [deployment instruct
 
 ## Customize the HAProxy configuration
 
-Using a [ConfigMap](https://kubernetes.io/docs/user-guide/configmap/) is possible to customize the HAProxy configuration.
+Using a [ConfigMap](https://kubernetes.io/docs/concepts/configuration/configmap/) is possible to customize the HAProxy configuration.
 
 For example, if we want to change the syslog-endpoint we need to create a ConfigMap:
 
