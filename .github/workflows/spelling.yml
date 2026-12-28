@@ -26,7 +26,7 @@ on:
     branches:
       - master
       - 'release-*'
-  pull_request_target:
+  pull_request:
     branches:
       - master
       - 'release-*'
@@ -40,7 +40,6 @@ jobs:
       contents: read
       pull-requests: read
       actions: read
-      security-events: write
     runs-on: ubuntu-latest
     steps:
       - name: check-eligible
@@ -52,7 +51,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           branch="$REF_NAME"
-          if [[ "$EVENT_NAME" == "pull_request_target" ]]; then
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
             branch="$BASE_REF"
           fi
           # Always allow master
@@ -83,7 +82,7 @@ jobs:
           checkout: true
           check_file_names: 1
           post_comment: 0
-          use_sarif: 1
+          use_sarif: 0
           check_extra_dictionaries: ''
           dictionary_source_prefixes: >
             {

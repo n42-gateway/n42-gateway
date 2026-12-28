@@ -380,7 +380,6 @@ pqca
 pqcrl
 Pranay
 promhttp
-promql
 proxyprot
 proxystr
 publicname
@@ -474,6 +473,7 @@ strbody
 strdomains
 strpath
 strshards
+stypes
 svcacme
 svcaddress
 svcann
@@ -525,6 +525,7 @@ tonistiigi
 trackingname
 trkn
 uber
+uids
 Unichron
 unmarshalling
 updatehash

@@ -39,7 +39,7 @@ Patch releases are published as needed to address security issues and accumulate
 
 Security issues affecting a release, including CVEs, will normally result in a patch release within two weeks of being confirmed to affect that release. Other fixes are generally released together, approximately every six weeks, whenever there are pending changes.
 
-These timeframes are targets rather than guarantees. Actual timing may vary depending on the severity and complexity of the changes involved.
+These time-frames are targets rather than guarantees. Actual timing may vary depending on the severity and complexity of the changes involved.
 
 ### Why this schedule?
 
