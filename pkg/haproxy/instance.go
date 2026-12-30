@@ -53,6 +53,7 @@ type InstanceOptions struct {
 	IPMode            hatypes.IPMode
 	IsMasterWorker    bool
 	IsExternal        bool
+	IsWebhook         bool
 	ConnectionTimeout time.Duration
 	GracePeriod       time.Duration
 	MasterSocket      string
@@ -78,6 +79,7 @@ type Instance interface {
 	CalcIdleMetric()
 	AcmeUpdate()
 	HAProxyUpdate(timer *utils.Timer) error
+	CheckConfig(ctx context.Context, check CheckFunc) error
 	Reload(timer *utils.Timer) error
 	Shutdown()
 }
