@@ -6769,6 +6769,60 @@ backend d3_app_8080
 INFO-V(2) updated main cfg and 2 backend file(s): [000 002]` + defaultLogging)
 }
 
+func TestInstanceUpdateWriteMapsError(t *testing.T) {
+	testCases := map[string]struct {
+		doconfig func(c *testConfig)
+		expected string
+	}{
+		"tcp services maps": {
+			doconfig: func(c *testConfig) {
+				c.config.options.mapsDir = filepath.Join(c.tempdir, "missing")
+				c.config.TCPServices().AcquireTCPService("d1.local:7001")
+			},
+			expected: "error building tcp services maps: ",
+		},
+		"frontend maps": {
+			doconfig: func(c *testConfig) {
+				c.config.options.mapsDir = filepath.Join(c.tempdir, "missing")
+				b := c.config.Backends().AcquireBackend("d1", "app", "8080")
+				c.httpFrontend(80).AcquireHost("d1.local").AddPath(b, "/", hatypes.MatchBegin)
+			},
+			expected: "error building frontend maps: ",
+		},
+		"backend maps": {
+			doconfig: func(c *testConfig) {
+				b := c.config.Backends().AcquireBackend("d1", "app", "8080")
+				h := c.httpFrontend(80).AcquireHost("d1.local")
+				h.AddPath(b, "/", hatypes.MatchBegin)
+				h.AddPath(b, "/api", hatypes.MatchBegin)
+				h.FindPath("/api")[0].SSLRedirect = true
+				// a directory in the place of the backend map file fails only that write
+				require.NoError(c.t, os.Mkdir(filepath.Join(c.config.options.mapsDir, "_back_d1_app_8080_front_http_req__begin.map"), 0700))
+			},
+			expected: "error building backend maps: ",
+		},
+		"certificates lists": {
+			doconfig: func(c *testConfig) {
+				c.instance.options.HAProxyCfgDir = filepath.Join(c.tempdir, "missing")
+				p, _ := c.config.TCPServices().AcquireTCPService("d1.local:7001")
+				p.TLS["d1.local"] = &hatypes.TCPServiceTLSConfig{Hostname: "d1.local"}
+			},
+			expected: "error building certificates lists: ",
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			defer c.teardown()
+			test.doconfig(c)
+
+			err := c.instance.HAProxyUpdate(utils.NewTimer(nil))
+
+			require.ErrorContains(t, err, test.expected)
+		})
+	}
+}
+
 func TestInstanceNeedReload(t *testing.T) {
 	c := setup(t)
 	defer c.teardown()

@@ -48,11 +48,12 @@ type CacheMock struct {
 	IngClassList []*networking.IngressClass
 	SvcList      []*api.Service
 	//
-	HTTPRouteList   []*gatewayv1.HTTPRoute
-	TLSRouteList    []*gatewayv1.TLSRoute
-	TCPRouteList    []*gatewayv1.TCPRoute
-	GatewayList     []*gatewayv1.Gateway
-	GatewayClassMap map[gatewayv1.ObjectName]*gatewayv1.GatewayClass
+	HTTPRouteList      []*gatewayv1.HTTPRoute
+	TLSRouteList       []*gatewayv1.TLSRoute
+	TCPRouteList       []*gatewayv1.TCPRoute
+	ReferenceGrantList []*gatewayv1.ReferenceGrant
+	GatewayList        []*gatewayv1.Gateway
+	GatewayClassMap    map[gatewayv1.ObjectName]*gatewayv1.GatewayClass
 	//
 	NsList        map[string]*api.Namespace
 	LookupList    map[string][]net.IP
@@ -139,7 +140,7 @@ func (c *CacheMock) GetTLSRouteList() ([]*gatewayv1.TLSRoute, error) {
 }
 
 func (c *CacheMock) GetReferenceGrantList() ([]*gatewayv1.ReferenceGrant, error) {
-	return nil, nil
+	return c.ReferenceGrantList, nil
 }
 
 func (c *CacheMock) GetGatewayClassMap() (map[gatewayv1.ObjectName]*gatewayv1.GatewayClass, error) {

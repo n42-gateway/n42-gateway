@@ -32,6 +32,7 @@ import (
 	convtypes "github.com/n42-gateway/n42-gateway/pkg/converters/types"
 	"github.com/n42-gateway/n42-gateway/pkg/haproxy"
 	hatypes "github.com/n42-gateway/n42-gateway/pkg/haproxy/types"
+	"github.com/n42-gateway/n42-gateway/pkg/types"
 	"github.com/n42-gateway/n42-gateway/pkg/utils"
 	"github.com/n42-gateway/n42-gateway/pkg/utils/workqueue"
 )
@@ -81,16 +82,7 @@ func (s *Services) setup(ctx context.Context) error {
 	dynConfig := &convtypes.DynamicConfig{
 		StaticCrossNamespaceSecrets: cfg.AllowCrossNamespace,
 	}
-	acmeSocket := cfg.DefaultDirVarRun + "/acme.sock"
-	adminSocket := cfg.DefaultDirVarRun + "/admin.sock"
-	masterSocket := cfg.MasterSocket
-	if masterSocket == "" && cfg.MasterWorker {
-		masterSocket = cfg.DefaultDirVarRun + "/master.sock"
-	}
-	var rootFSPrefix string
-	if cfg.LocalFSPrefix != "" {
-		rootFSPrefix = "rootfs"
-	}
+	acmeSocket := acmeSocketPath(cfg)
 
 	// When refactoring, give these initializations a special attention to avoid https://go.dev/doc/faq#nil_error
 	// This happens when a nil struct pointer is assigned to an interface var: that interface will render `intf != nil` as true.
@@ -109,7 +101,8 @@ func (s *Services) setup(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	cache := createCacheFacade(ctx, s.Client, cfg, tracker, sslCerts, dynConfig, svcleader)
+	cache := createCacheFacade(ctx, s.Client, cfg, tracker, sslCerts, dynConfig)
+	svcleader.addSubscriber(func(_ context.Context, isLeader bool) { cache.leader = isLeader })
 	svcaddress := initSvcAddress(ctx, cfg, s.Client, cache)
 	var acmeClient *svcAcmeClient
 	var acmeServer *svcAcmeServer
@@ -121,27 +114,65 @@ func (s *Services) setup(ctx context.Context) error {
 		acmeSigner = acmeClient.signer
 		acmeQueue = acmeClient
 	}
-	var ipMode hatypes.IPMode
+	ipMode := buildIPMode(cfg)
+	instanceOptions := buildInstanceOptions(ctx, cfg, ipMode, metrics, reloadQueue, acmeSigner, acmeQueue)
+	converterOptions := buildConverterOptions(cfg, instanceOptions, s.legacylogger.new("converter"), cache, tracker, dynConfig, fakeCrt, fakeCA)
+	instance := haproxy.CreateInstance(s.legacylogger.new("haproxy"), instanceOptions)
+	if err := instance.ParseTemplates(); err != nil {
+		return fmt.Errorf("error creating HAProxy instance: %w", err)
+	}
+	s.acmeClient = acmeClient
+	s.acmeServer = acmeServer
+	s.cache = cache
+	s.converterOpt = converterOptions
+	s.instance = instance
+	s.metrics = metrics
+	s.modelMutex = sync.Mutex{}
+	s.reloadQueue = reloadQueue
+	s.svcleader = svcleader
+	s.svchealthz = svchealthz
+	s.svcaddress = svcaddress
+	return nil
+}
+
+func buildIPMode(cfg *config.Config) hatypes.IPMode {
 	switch {
 	case cfg.HasIPv4 && cfg.HasIPv6:
-		ipMode = hatypes.IPModeV4V6
+		return hatypes.IPModeV4V6
 	case cfg.HasIPv6:
-		ipMode = hatypes.IPModeV6
+		return hatypes.IPModeV6
 	default:
-		ipMode = hatypes.IPModeV4
+		return hatypes.IPModeV4
 	}
-	instanceOptions := haproxy.InstanceOptions{
+}
+
+func acmeSocketPath(cfg *config.Config) string {
+	return cfg.DefaultDirVarRun + "/acme.sock"
+}
+
+func buildInstanceOptions(ctx context.Context, cfg *config.Config, ipMode hatypes.IPMode, metrics types.Metrics, reloadQueue *workqueue.WorkQueue[any], acmeSigner acme.Signer, acmeQueue acme.Queue) haproxy.InstanceOptions {
+	adminSocket := cfg.DefaultDirVarRun + "/admin.sock"
+	masterSocket := cfg.MasterSocket
+	if masterSocket == "" && cfg.MasterWorker {
+		masterSocket = cfg.DefaultDirVarRun + "/master.sock"
+	}
+	var rootFSPrefix string
+	if cfg.LocalFSPrefix != "" {
+		rootFSPrefix = "rootfs"
+	}
+	return haproxy.InstanceOptions{
 		RootFSPrefix:      rootFSPrefix,
 		LocalFSPrefix:     cfg.LocalFSPrefix,
 		HAProxyCfgDir:     cfg.LocalFSPrefix + "/etc/haproxy",
 		HAProxyMapsDir:    cfg.DefaultDirMaps,
 		IsMasterWorker:    cfg.MasterWorker,
 		IsExternal:        cfg.MasterSocket != "",
+		IsWebhook:         cfg.Mode == config.ModeWebhook,
 		ConnectionTimeout: cfg.ConnectionTimeout,
 		GracePeriod:       cfg.HAProxyGracePeriod,
 		MasterSocket:      masterSocket,
 		AdminSocket:       adminSocket,
-		AcmeSocket:        acmeSocket,
+		AcmeSocket:        acmeSocketPath(cfg),
 		BackendShards:     cfg.BackendShards,
 		IPMode:            ipMode,
 		Metrics:           metrics,
@@ -155,13 +186,16 @@ func (s *Services) setup(ctx context.Context) error {
 		AcmeSigner:        acmeSigner,
 		AcmeQueue:         acmeQueue,
 	}
-	converterOptions := &convtypes.ConverterOptions{
-		Logger:           s.legacylogger.new("converter"),
+}
+
+func buildConverterOptions(cfg *config.Config, instanceOptions haproxy.InstanceOptions, logger types.Logger, cache convtypes.Cache, tracker convtypes.Tracker, dynConfig *convtypes.DynamicConfig, fakeCrt, fakeCA convtypes.CrtFile) *convtypes.ConverterOptions {
+	return &convtypes.ConverterOptions{
+		Logger:           logger,
 		Cache:            cache,
 		Tracker:          tracker,
 		DynamicConfig:    dynConfig,
 		LocalFSPrefix:    cfg.LocalFSPrefix,
-		IPMode:           ipMode,
+		IPMode:           instanceOptions.IPMode,
 		IsExternal:       instanceOptions.IsExternal,
 		NodeName:         cfg.ControllerNodeName,
 		MasterSocket:     instanceOptions.MasterSocket,
@@ -181,22 +215,6 @@ func (s *Services) setup(ctx context.Context) error {
 		HasTLSRoute:      cfg.HasTLSRouteA2 || cfg.HasTLSRouteV1,
 		HasTCPRoute:      cfg.HasTCPRouteA2 || cfg.HasTCPRouteV1,
 	}
-	instance := haproxy.CreateInstance(s.legacylogger.new("haproxy"), instanceOptions)
-	if err := instance.ParseTemplates(); err != nil {
-		return fmt.Errorf("error creating HAProxy instance: %w", err)
-	}
-	s.acmeClient = acmeClient
-	s.acmeServer = acmeServer
-	s.cache = cache
-	s.converterOpt = converterOptions
-	s.instance = instance
-	s.metrics = metrics
-	s.modelMutex = sync.Mutex{}
-	s.reloadQueue = reloadQueue
-	s.svcleader = svcleader
-	s.svchealthz = svchealthz
-	s.svcaddress = svcaddress
-	return nil
 }
 
 func (s *Services) withManager(mgr ctrl.Manager) error {

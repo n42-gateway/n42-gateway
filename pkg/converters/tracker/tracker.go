@@ -120,6 +120,22 @@ func (t *tracker) QueryLinks(input convtypes.TrackingLinks, removeMatches bool) 
 	return output
 }
 
+func (t *tracker) GetLinks(context convtypes.ResourceType, name string) []convtypes.TrackingRef {
+	refs := t.tracking[context][name]
+	links := make([]convtypes.TrackingRef, 0, len(refs))
+	for ref := range refs {
+		links = append(links, ref)
+	}
+	// map order is random; callers print the links in messages
+	sort.Slice(links, func(i, j int) bool {
+		if links[i].Context != links[j].Context {
+			return links[i].Context < links[j].Context
+		}
+		return links[i].UniqueName < links[j].UniqueName
+	})
+	return links
+}
+
 func (t *tracker) ClearLinks() {
 	t.tracking = trackingMap{}
 }

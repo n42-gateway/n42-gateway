@@ -79,6 +79,10 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		os.Exit(0)
 	}
 
+	if err := ValidateMode(opt); err != nil {
+		return nil, err
+	}
+
 	if !opt.LogZap {
 		if opt.LogDev || opt.LogCaller || opt.LogEnableStacktrace || opt.LogEncoder != "" || opt.LogEncodeTime != "" {
 			return nil, fmt.Errorf("--log-dev, --log-caller, --log-enable-stacktrace --log-encoder and --log-encode-time are only supported if --log-zap is enabled")
@@ -623,6 +627,7 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		MasterWorker:             masterWorkerCfg,
 		MaxOldConfigFiles:        opt.MaxOldConfigFiles,
 		MetricsNamespace:         opt.MetricsNamespace,
+		Mode:                     opt.Mode,
 		Profiling:                opt.Profiling,
 		PublishAddressHostnames:  publishAddressHostnames,
 		PublishAddressIPs:        publishAddressIPs,
@@ -653,6 +658,15 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		WatchIngress:             opt.WatchIngress,
 		WatchIngressWithoutClass: opt.WatchIngressWithoutClass,
 		WatchNamespace:           opt.WatchNamespace,
+		WebhookAddr:              opt.WebhookAddr,
+		WebhookCertDir:           opt.WebhookCertDir,
+		WebhookCertSecret:        opt.WebhookCertSecret,
+		WebhookCheckerSocket:     opt.WebhookCheckerSocket,
+		WebhookConfiguration:     opt.WebhookConfiguration,
+		WebhookFailurePolicy:     opt.WebhookFailurePolicy,
+		WebhookNamespace:         controllerPod.Namespace,
+		WebhookService:           opt.WebhookService,
+		WebhookTimeout:           opt.WebhookTimeout,
 	}, nil
 }
 
@@ -976,6 +990,7 @@ type Config struct {
 	MasterWorker             bool
 	MaxOldConfigFiles        int
 	MetricsNamespace         string
+	Mode                     string
 	Profiling                bool
 	PublishAddressHostnames  []string
 	PublishAddressIPs        []string
@@ -1006,4 +1021,13 @@ type Config struct {
 	WatchIngress             bool
 	WatchIngressWithoutClass bool
 	WatchNamespace           string
+	WebhookAddr              string
+	WebhookCertDir           string
+	WebhookCertSecret        string
+	WebhookCheckerSocket     string
+	WebhookConfiguration     string
+	WebhookFailurePolicy     string
+	WebhookNamespace         string
+	WebhookService           string
+	WebhookTimeout           time.Duration
 }

@@ -53,6 +53,7 @@ type InstanceOptions struct {
 	IPMode            hatypes.IPMode
 	IsMasterWorker    bool
 	IsExternal        bool
+	IsWebhook         bool
 	ConnectionTimeout time.Duration
 	GracePeriod       time.Duration
 	MasterSocket      string
@@ -78,6 +79,7 @@ type Instance interface {
 	CalcIdleMetric()
 	AcmeUpdate()
 	HAProxyUpdate(timer *utils.Timer) error
+	CheckConfig(ctx context.Context, check CheckFunc) error
 	Reload(timer *utils.Timer) error
 	Shutdown()
 }
@@ -318,21 +320,9 @@ func (i *instance) HAProxyUpdate(timer *utils.Timer) error {
 	defer i.config.Commit()
 	i.config.SyncConfig()
 	i.config.Shrink()
-	if err := i.config.WriteTCPServicesMaps(); err != nil {
+	if err := i.writeMapsAndCrtLists(); err != nil {
 		i.metrics.IncUpdateNoop()
-		return fmt.Errorf("error building tcp services maps: %w", err)
-	}
-	if err := i.config.WriteFrontendsMaps(); err != nil {
-		i.metrics.IncUpdateNoop()
-		return fmt.Errorf("error building frontend maps: %w", err)
-	}
-	if err := i.config.WriteBackendMaps(); err != nil {
-		i.metrics.IncUpdateNoop()
-		return fmt.Errorf("error building backend maps: %w", err)
-	}
-	if err := i.writeCrtLists(); err != nil {
-		i.metrics.IncUpdateNoop()
-		return fmt.Errorf("error building certificates lists: %w", err)
+		return err
 	}
 	timer.Tick("write_maps")
 	if !i.options.fake {
@@ -353,7 +343,7 @@ func (i *instance) HAProxyUpdate(timer *utils.Timer) error {
 		// only need to rewrite config files if:
 		//   - !updated           - there are changes that cannot be dynamically applied
 		//   - updater.cmdCnt > 0 - there are changes that was dynamically applied
-		err := i.writeConfig()
+		err := i.writeConfig(i.config.Backends().ChangedShards())
 		timer.Tick("write_config")
 		if err != nil {
 			i.metrics.IncUpdateNoop()
@@ -500,6 +490,22 @@ func (i *instance) logChanged() {
 	}
 }
 
+func (i *instance) writeMapsAndCrtLists() error {
+	if err := i.config.WriteTCPServicesMaps(); err != nil {
+		return fmt.Errorf("error building tcp services maps: %w", err)
+	}
+	if err := i.config.WriteFrontendsMaps(); err != nil {
+		return fmt.Errorf("error building frontend maps: %w", err)
+	}
+	if err := i.config.WriteBackendMaps(); err != nil {
+		return fmt.Errorf("error building backend maps: %w", err)
+	}
+	if err := i.writeCrtLists(); err != nil {
+		return fmt.Errorf("error building certificates lists: %w", err)
+	}
+	return nil
+}
+
 func (i *instance) writeCrtLists() error {
 	// TODO: move here the frontend certificates list from the frontend map writer
 	for port, tcpPort := range i.config.TCPServices().Items() {
@@ -519,7 +525,7 @@ func (i *instance) writeCrtLists() error {
 	return nil
 }
 
-func (i *instance) writeConfig() (err error) {
+func (i *instance) writeConfig(shards []int) (err error) {
 	//
 	// modsec template execution
 	//
@@ -573,23 +579,20 @@ func (i *instance) writeConfig() (err error) {
 		return err
 	}
 	// backend shards -- fills the .Global and .Backends attributes
-	if i.options.BackendShards > 0 {
-		shards := i.config.Backends().ChangedShards()
-		if len(shards) > 0 {
-			strshards := make([]string, len(shards))
-			for n, j := range shards {
-				str := fmt.Sprintf("%03d", j)
-				configFile := filepath.Join(i.options.HAProxyCfgDir, "haproxy5-backend"+str+".cfg")
-				if err = i.haproxyTmpl.WriteOutput(datatype{
-					Global:   i.config.Global(),
-					Backends: i.config.Backends().BuildSortedShard(j),
-				}, configFile); err != nil {
-					return err
-				}
-				strshards[n] = str
+	if i.options.BackendShards > 0 && len(shards) > 0 {
+		strshards := make([]string, len(shards))
+		for n, j := range shards {
+			str := fmt.Sprintf("%03d", j)
+			configFile := filepath.Join(i.options.HAProxyCfgDir, "haproxy5-backend"+str+".cfg")
+			if err = i.haproxyTmpl.WriteOutput(datatype{
+				Global:   i.config.Global(),
+				Backends: i.config.Backends().BuildSortedShard(j),
+			}, configFile); err != nil {
+				return err
 			}
-			i.logger.InfoV(2, "updated main cfg and %d backend file(s): %v", len(strshards), strshards)
+			strshards[n] = str
 		}
+		i.logger.InfoV(2, "updated main cfg and %d backend file(s): %v", len(strshards), strshards)
 	}
 	return err
 }
