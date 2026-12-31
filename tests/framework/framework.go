@@ -91,7 +91,7 @@ var (
 	FrontLocal2HTTPS = RandomPort()
 )
 
-func NewFramework(ctx context.Context, t *testing.T, o ...options.Framework) *framework {
+func NewFramework(ctx context.Context, t *testing.T, o ...options.Framework) *Framework {
 	opt := options.ParseFrameworkOptions(o...)
 
 	wd, err := os.Getwd()
@@ -120,7 +120,7 @@ func NewFramework(ctx context.Context, t *testing.T, o ...options.Framework) *fr
 	cli, err := client.NewWithWatch(config, client.Options{Scheme: scheme})
 	require.NoError(t, err)
 
-	return &framework{
+	return &Framework{
 		scheme:      scheme,
 		config:      config,
 		cli:         cli,
@@ -128,7 +128,7 @@ func NewFramework(ctx context.Context, t *testing.T, o ...options.Framework) *fr
 	}
 }
 
-type framework struct {
+type Framework struct {
 	scheme      *runtime.Scheme
 	config      *rest.Config
 	cli         client.WithWatch
@@ -185,7 +185,7 @@ func startApiserver(t *testing.T, crdPaths []string) *rest.Config {
 	return config
 }
 
-func (f *framework) StartController(ctx context.Context, t *testing.T) {
+func (f *Framework) StartController(ctx context.Context, t *testing.T) {
 	t.Log("starting controller")
 
 	err := os.RemoveAll(LocalFSPrefix)
@@ -287,7 +287,7 @@ type Response struct {
 	EchoResponse EchoResponse
 }
 
-func (*framework) Request(ctx context.Context, t *testing.T, method, host, path string, o ...options.Request) Response {
+func (*Framework) Request(ctx context.Context, t *testing.T, method, host, path string, o ...options.Request) Response {
 	t.Logf("request method=%s host=%s path=%s\n", method, host, path)
 	opt := options.ParseRequestOptions(o...)
 
@@ -388,7 +388,7 @@ func (*framework) Request(ctx context.Context, t *testing.T, method, host, path 
 	}
 }
 
-func (*framework) TCPRequest(ctx context.Context, t *testing.T, tcpPort int32, data string, o ...options.Request) string {
+func (*Framework) TCPRequest(ctx context.Context, t *testing.T, tcpPort int32, data string, o ...options.Request) string {
 	// TODO: missing most of options.Request
 	opt := options.ParseRequestOptions(o...)
 
@@ -444,7 +444,7 @@ func (c *WSConn) Close(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-func (*framework) Websocket(ctx context.Context, t *testing.T, host, path string, o ...options.Request) *WSConn {
+func (*Framework) Websocket(ctx context.Context, t *testing.T, host, path string, o ...options.Request) *WSConn {
 	t.Logf("websocket host=%s path=%s\n", host, path)
 	opt := options.ParseRequestOptions(o...) // partially implemented
 
@@ -479,7 +479,7 @@ func (*framework) Websocket(ctx context.Context, t *testing.T, host, path string
 	return &WSConn{ws}
 }
 
-func (f *framework) Client() client.WithWatch {
+func (f *Framework) Client() client.WithWatch {
 	return f.cli
 }
 
@@ -491,7 +491,7 @@ var expectedIngressStatus = networking.IngressStatus{
 	},
 }
 
-func (f *framework) RequireIngressStatus(ctx context.Context, t *testing.T, ing *networking.Ingress) {
+func (f *Framework) RequireIngressStatus(ctx context.Context, t *testing.T, ing *networking.Ingress) {
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		err := f.Client().Get(ctx, client.ObjectKeyFromObject(ing), ing)
 		if !assert.NoError(collect, err) {
@@ -503,7 +503,7 @@ func (f *framework) RequireIngressStatus(ctx context.Context, t *testing.T, ing 
 
 var pidRegex = regexp.MustCompile(`Pid: ([0-9]+)`)
 
-func (f *framework) HAProxyPid(t *testing.T) int {
+func (f *Framework) HAProxyPid(t *testing.T) int {
 	info, err := f.admSock.Send(nil, "show info")
 	require.NoError(t, err)
 	pidStr := pidRegex.FindStringSubmatch(info[0])
@@ -513,7 +513,7 @@ func (f *framework) HAProxyPid(t *testing.T) int {
 	return pidVal
 }
 
-func (f *framework) ReadNumBackendServers(t *testing.T, svc *corev1.Service, includeMaint bool) (count int) {
+func (f *Framework) ReadNumBackendServers(t *testing.T, svc *corev1.Service, includeMaint bool) (count int) {
 	backendName := fmt.Sprintf("%s_%s_%s", svc.Namespace, svc.Name, svc.Spec.Ports[0].TargetPort.String())
 	output, err := f.admSock.Send(nil, "show servers state "+backendName)
 	require.NoError(t, err)
@@ -554,7 +554,7 @@ func (f *framework) ReadNumBackendServers(t *testing.T, svc *corev1.Service, inc
 	return count
 }
 
-func (f *framework) ReadNumActiveBackendServers(ctx context.Context, hostname string, loops int) (int, error) {
+func (f *Framework) ReadNumActiveBackendServers(ctx context.Context, hostname string, loops int) (int, error) {
 	g := errgroup.Group{}
 	backends := sets.NewString()
 	for range loops {
@@ -572,7 +572,7 @@ func (f *framework) ReadNumActiveBackendServers(ctx context.Context, hostname st
 	return backends.Len(), err
 }
 
-func (f *framework) ParallelRequests(ctx, stopCtx context.Context, hostname string, period time.Duration) error {
+func (f *Framework) ParallelRequests(ctx, stopCtx context.Context, hostname string, period time.Duration) error {
 	g := errgroup.Group{}
 	wait.UntilWithContext(stopCtx, func(_ context.Context) {
 		g.Go(func() error {
@@ -586,7 +586,7 @@ func (f *framework) ParallelRequests(ctx, stopCtx context.Context, hostname stri
 	return g.Wait()
 }
 
-func (f *framework) AddReplicas(ctx context.Context, t *testing.T, ep *discoveryv1.EndpointSlice, count int, o ...options.Server) {
+func (f *Framework) AddReplicas(ctx context.Context, t *testing.T, ep *discoveryv1.EndpointSlice, count int, o ...options.Server) {
 	base := len(ep.Ports)
 	replicaID := base
 	var servers []int32
@@ -608,7 +608,7 @@ func (f *framework) AddReplicas(ctx context.Context, t *testing.T, ep *discovery
 	require.NoError(t, err)
 }
 
-func (f *framework) RemoveReplicas(ctx context.Context, t *testing.T, ep *discoveryv1.EndpointSlice, count int) {
+func (f *Framework) RemoveReplicas(ctx context.Context, t *testing.T, ep *discoveryv1.EndpointSlice, count int) {
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		if err := f.Client().Get(ctx, client.ObjectKeyFromObject(ep), ep); err != nil {
 			return err
@@ -619,7 +619,7 @@ func (f *framework) RemoveReplicas(ctx context.Context, t *testing.T, ep *discov
 	require.NoError(t, err)
 }
 
-func (f *framework) CreateSecret(ctx context.Context, t *testing.T, secretData map[string][]byte, o ...options.Object) *corev1.Secret {
+func (f *Framework) CreateSecret(ctx context.Context, t *testing.T, secretData map[string][]byte, o ...options.Object) *corev1.Secret {
 	opt := options.ParseObjectOptions(o...)
 	data := `
 apiVersion: v1
@@ -650,19 +650,19 @@ metadata:
 	return secret
 }
 
-func (f *framework) CreateSecretTLS(ctx context.Context, t *testing.T, crt, key []byte, o ...options.Object) *corev1.Secret {
+func (f *Framework) CreateSecretTLS(ctx context.Context, t *testing.T, crt, key []byte, o ...options.Object) *corev1.Secret {
 	return f.CreateSecret(ctx, t, map[string][]byte{
 		corev1.TLSCertKey:       crt,
 		corev1.TLSPrivateKeyKey: key,
 	})
 }
 
-func (f *framework) CreateService(ctx context.Context, t *testing.T, serverPort int32, o ...options.Object) *corev1.Service {
+func (f *Framework) CreateService(ctx context.Context, t *testing.T, serverPort int32, o ...options.Object) *corev1.Service {
 	svc, _ := f.CreateServiceEndpoint(ctx, t, serverPort, o...)
 	return svc
 }
 
-func (f *framework) CreateServiceEndpoint(ctx context.Context, t *testing.T, serverPort int32, o ...options.Object) (*corev1.Service, *discoveryv1.EndpointSlice) {
+func (f *Framework) CreateServiceEndpoint(ctx context.Context, t *testing.T, serverPort int32, o ...options.Object) (*corev1.Service, *discoveryv1.EndpointSlice) {
 	opt := options.ParseObjectOptions(o...)
 	data := `
 apiVersion: v1
@@ -702,7 +702,7 @@ spec:
 	return svc, ep
 }
 
-func (f *framework) CreateEndpointSlice(ctx context.Context, t *testing.T, svc *corev1.Service, portsAsReplicas bool) *discoveryv1.EndpointSlice {
+func (f *Framework) CreateEndpointSlice(ctx context.Context, t *testing.T, svc *corev1.Service, portsAsReplicas bool) *discoveryv1.EndpointSlice {
 	data := `
 kind: EndpointSlice
 apiVersion: discovery.k8s.io/v1
@@ -751,7 +751,7 @@ ports: []
 	return eps
 }
 
-func (f *framework) CreateIngress(ctx context.Context, t *testing.T, svc *corev1.Service, o ...options.Object) (*networking.Ingress, string) {
+func (f *Framework) CreateIngress(ctx context.Context, t *testing.T, svc *corev1.Service, o ...options.Object) (*networking.Ingress, string) {
 	opt := options.ParseObjectOptions(o...)
 	data := `
 apiVersion: networking.k8s.io/v1
@@ -813,15 +813,15 @@ spec:
 	return ing, hostname
 }
 
-func (f *framework) CreateGatewayClassB1(ctx context.Context, t *testing.T, o ...options.Object) *gatewayv1beta1.GatewayClass {
+func (f *Framework) CreateGatewayClassB1(ctx context.Context, t *testing.T, o ...options.Object) *gatewayv1beta1.GatewayClass {
 	return f.CreateGatewayClass(ctx, t, gatewayv1beta1.GroupVersion.Version, o...).(*gatewayv1beta1.GatewayClass)
 }
 
-func (f *framework) CreateGatewayClassV1(ctx context.Context, t *testing.T, o ...options.Object) *gatewayv1.GatewayClass {
+func (f *Framework) CreateGatewayClassV1(ctx context.Context, t *testing.T, o ...options.Object) *gatewayv1.GatewayClass {
 	return f.CreateGatewayClass(ctx, t, gatewayv1.GroupVersion.Version, o...).(*gatewayv1.GatewayClass)
 }
 
-func (f *framework) CreateGatewayClass(ctx context.Context, t *testing.T, version string, o ...options.Object) client.Object {
+func (f *Framework) CreateGatewayClass(ctx context.Context, t *testing.T, version string, o ...options.Object) client.Object {
 	opt := options.ParseObjectOptions(o...)
 	api := v1.GroupVersion{Group: gatewayv1.GroupName, Version: version}.String()
 	data := fmt.Sprintf(`
@@ -854,15 +854,15 @@ spec:
 	return gc
 }
 
-func (f *framework) CreateGatewayB1(ctx context.Context, t *testing.T, gc *gatewayv1beta1.GatewayClass, o ...options.Object) *gatewayv1beta1.Gateway {
+func (f *Framework) CreateGatewayB1(ctx context.Context, t *testing.T, gc *gatewayv1beta1.GatewayClass, o ...options.Object) *gatewayv1beta1.Gateway {
 	return f.CreateGateway(ctx, t, gatewayv1beta1.GroupVersion.Version, (*gatewayv1.GatewayClass)(gc), o...).(*gatewayv1beta1.Gateway)
 }
 
-func (f *framework) CreateGatewayV1(ctx context.Context, t *testing.T, gc *gatewayv1.GatewayClass, o ...options.Object) *gatewayv1.Gateway {
+func (f *Framework) CreateGatewayV1(ctx context.Context, t *testing.T, gc *gatewayv1.GatewayClass, o ...options.Object) *gatewayv1.Gateway {
 	return f.CreateGateway(ctx, t, gatewayv1.GroupVersion.Version, gc, o...).(*gatewayv1.Gateway)
 }
 
-func (f *framework) CreateGateway(ctx context.Context, t *testing.T, version string, gc *gatewayv1.GatewayClass, o ...options.Object) client.Object {
+func (f *Framework) CreateGateway(ctx context.Context, t *testing.T, version string, gc *gatewayv1.GatewayClass, o ...options.Object) client.Object {
 	opt := options.ParseObjectOptions(o...)
 	if opt.Listeners == nil {
 		opt.Listeners = []options.ListenerOpt{{
@@ -931,17 +931,17 @@ spec:
 	return gw
 }
 
-func (f *framework) CreateHTTPRouteB1(ctx context.Context, t *testing.T, gw *gatewayv1beta1.Gateway, svc *corev1.Service, o ...options.Object) (*gatewayv1beta1.HTTPRoute, string) {
+func (f *Framework) CreateHTTPRouteB1(ctx context.Context, t *testing.T, gw *gatewayv1beta1.Gateway, svc *corev1.Service, o ...options.Object) (*gatewayv1beta1.HTTPRoute, string) {
 	route, hostname := f.CreateHTTPRoute(ctx, t, gatewayv1beta1.GroupVersion.Version, (*gatewayv1.Gateway)(gw), svc, o...)
 	return route.(*gatewayv1beta1.HTTPRoute), hostname
 }
 
-func (f *framework) CreateHTTPRouteV1(ctx context.Context, t *testing.T, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) (*gatewayv1.HTTPRoute, string) {
+func (f *Framework) CreateHTTPRouteV1(ctx context.Context, t *testing.T, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) (*gatewayv1.HTTPRoute, string) {
 	route, hostname := f.CreateHTTPRoute(ctx, t, gatewayv1.GroupVersion.Version, gw, svc, o...)
 	return route.(*gatewayv1.HTTPRoute), hostname
 }
 
-func (f *framework) CreateHTTPRoute(ctx context.Context, t *testing.T, version string, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) (client.Object, string) {
+func (f *Framework) CreateHTTPRoute(ctx context.Context, t *testing.T, version string, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) (client.Object, string) {
 	opt := options.ParseObjectOptions(o...)
 	api := v1.GroupVersion{Group: gatewayv1.GroupName, Version: version}.String()
 	data := fmt.Sprintf(`
@@ -994,17 +994,17 @@ spec:
 	return route, hostname
 }
 
-func (f *framework) CreateTLSRouteA2(ctx context.Context, t *testing.T, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) *gatewayv1alpha2.TLSRoute {
+func (f *Framework) CreateTLSRouteA2(ctx context.Context, t *testing.T, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) *gatewayv1alpha2.TLSRoute {
 	route := f.CreateTLSRoute(ctx, t, gatewayv1alpha2.GroupVersion.Version, gw, svc, o...)
 	return route.(*gatewayv1alpha2.TLSRoute)
 }
 
-func (f *framework) CreateTLSRouteV1(ctx context.Context, t *testing.T, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) *gatewayv1.TLSRoute {
+func (f *Framework) CreateTLSRouteV1(ctx context.Context, t *testing.T, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) *gatewayv1.TLSRoute {
 	route := f.CreateTLSRoute(ctx, t, gatewayv1.GroupVersion.Version, gw, svc, o...)
 	return route.(*gatewayv1.TLSRoute)
 }
 
-func (f *framework) CreateTLSRoute(ctx context.Context, t *testing.T, version string, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) client.Object {
+func (f *Framework) CreateTLSRoute(ctx context.Context, t *testing.T, version string, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) client.Object {
 	opt := options.ParseObjectOptions(o...)
 	api := v1.GroupVersion{Group: gatewayv1.GroupName, Version: version}.String()
 	data := fmt.Sprintf(`
@@ -1063,17 +1063,17 @@ spec:
 
 }
 
-func (f *framework) CreateTCPRouteA2(ctx context.Context, t *testing.T, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) *gatewayv1alpha2.TCPRoute {
+func (f *Framework) CreateTCPRouteA2(ctx context.Context, t *testing.T, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) *gatewayv1alpha2.TCPRoute {
 	route := f.CreateTCPRoute(ctx, t, gatewayv1alpha2.GroupVersion.Version, gw, svc, o...)
 	return route.(*gatewayv1alpha2.TCPRoute)
 }
 
-func (f *framework) CreateTCPRouteV1(ctx context.Context, t *testing.T, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) *gatewayv1.TCPRoute {
+func (f *Framework) CreateTCPRouteV1(ctx context.Context, t *testing.T, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) *gatewayv1.TCPRoute {
 	route := f.CreateTCPRoute(ctx, t, gatewayv1.GroupVersion.Version, gw, svc, o...)
 	return route.(*gatewayv1.TCPRoute)
 }
 
-func (f *framework) CreateTCPRoute(ctx context.Context, t *testing.T, version string, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) client.Object {
+func (f *Framework) CreateTCPRoute(ctx context.Context, t *testing.T, version string, gw *gatewayv1.Gateway, svc *corev1.Service, o ...options.Object) client.Object {
 	opt := options.ParseObjectOptions(o...)
 	api := v1.GroupVersion{Group: gatewayv1.GroupName, Version: version}.String()
 	data := fmt.Sprintf(`
@@ -1128,7 +1128,7 @@ spec:
 
 // RequireRouteAccepted waits until the controller has written a status for the
 // route's single parentRef, with both Accepted and ResolvedRefs set to True.
-func (f *framework) RequireRouteAccepted(ctx context.Context, t *testing.T, route client.Object) {
+func (f *Framework) RequireRouteAccepted(ctx context.Context, t *testing.T, route client.Object) {
 	var statusParents func() []gatewayv1.RouteParentStatus
 	switch r := route.(type) {
 	case *gatewayv1.TCPRoute:
@@ -1153,7 +1153,7 @@ func (f *framework) RequireRouteAccepted(ctx context.Context, t *testing.T, rout
 	}, CommonTimeout, CommonInterval)
 }
 
-func (f *framework) CreateObject(t *testing.T, data string) client.Object {
+func (f *Framework) CreateObject(t *testing.T, data string) client.Object {
 	obj, _, err := serializer.NewCodecFactory(f.scheme).UniversalDeserializer().Decode([]byte(data), nil, nil)
 	require.NoError(t, err)
 	return obj.(client.Object)
@@ -1196,7 +1196,7 @@ func buildEchoResponse(t *testing.T, body string) EchoResponse {
 	return res
 }
 
-func (*framework) CreateAuthzServer(ctx context.Context, t *testing.T, o ...options.Authz) int32 {
+func (*Framework) CreateAuthzServer(ctx context.Context, t *testing.T, o ...options.Authz) int32 {
 	opt := options.ParseAuthzOptions(o...)
 	serverPort := RandomPort()
 
@@ -1220,7 +1220,7 @@ func (*framework) CreateAuthzServer(ctx context.Context, t *testing.T, o ...opti
 // Example: echoserver: service-name 8080 /app
 var echoHeaderRegex = regexp.MustCompile(`^echoserver: ([a-z0-9-]+) ([0-9]+) ([a-z0-9/-]+)$`)
 
-func (*framework) CreateHTTPServer(ctx context.Context, t *testing.T, serverName string, o ...options.Server) int32 {
+func (*Framework) CreateHTTPServer(ctx context.Context, t *testing.T, serverName string, o ...options.Server) int32 {
 	opt := options.ParseServerOptions(o...)
 	serverPort := RandomPort()
 
@@ -1310,7 +1310,7 @@ func startHTTPServer(t *testing.T, handler http.Handler, serverPort int32, o ...
 	})
 }
 
-func (*framework) CreateTCPServer(ctx context.Context, t *testing.T) int32 {
+func (*Framework) CreateTCPServer(ctx context.Context, t *testing.T) int32 {
 	serverPort := RandomPort()
 	listen, err := net.Listen("tcp", fmt.Sprintf(":%d", serverPort))
 	require.NoError(t, err)
