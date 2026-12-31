@@ -133,7 +133,7 @@ type Framework struct {
 	config      *rest.Config
 	cli         client.WithWatch
 	admSock     socket.HAProxySocket
-	optOverride options.OptOverrideCallback
+	optOverride []options.OptOverrideCallback
 }
 
 // HAProxy version 3.4-dev5-028940725 2026/02/19 - https://haproxy.org/
@@ -245,8 +245,8 @@ func (f *Framework) StartController(ctx context.Context, t *testing.T) {
 	opt.ConfigMap = GlobalConfigMap.String()
 	// Our Request() method and EndpointSlice configuration currently uses IPv4 address only
 	opt.IPMode = "v4"
-	if f.optOverride != nil {
-		f.optOverride(opt)
+	for _, optOverride := range f.optOverride {
+		optOverride(opt)
 	}
 	os.Setenv("POD_NAMESPACE", GlobalConfigMap.Namespace)
 	ctx, cancel := context.WithCancel(ctx)
