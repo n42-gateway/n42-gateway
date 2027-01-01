@@ -1321,6 +1321,55 @@ sub.d1.local#/ path01
     http-after-response set-header Vary %[res.fhdr(Vary)],Origin if cors_allow_origin0 { res.hdr(Vary) -m found } !{ res.hdr(Vary) -m str "Origin" }
     http-after-response set-header Vary Origin if cors_allow_origin0 !{ res.hdr(Vary) -m found }`,
 		},
+		"test76 redirect with the port of each frontend": {
+			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
+				c.httpFrontend(8080).AcquireHost("d1.local").AddPath(b, "/", hatypes.MatchBegin)
+				b.Redirect.Hostname = "another.local"
+				b.Redirect.Code = 302
+			},
+			expFronts: `<<frontend-http>>
+    default_backend _error404
+frontend _front_http_8080
+    mode http
+    bind :8080
+    <<set-req-base>>
+    <<http-headers>>
+    http-request set-var(req.backend) var(req.base),lower,map_beg(/etc/haproxy/maps/_front_http_8080_host__begin.map)
+    use_backend %[var(req.backend)] if { var(req.backend) -m found }
+    default_backend _error404`,
+			expected: `
+    http-request redirect location //another.local%[pathq] code 302 if { fe_name _front_http }
+    http-request redirect location //another.local:8080%[pathq] code 302 if { fe_name _front_http_8080 }`,
+		},
+		"test77 redirect with the default port of each frontend": {
+			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
+				c.httpsFrontend(443).AcquireHost("d1.local").AddPath(b, "/", hatypes.MatchBegin)
+				b.Redirect.Hostname = "another.local"
+				b.Redirect.Code = 302
+			},
+			expFronts: `<<frontends-default>>`,
+			expected: `
+    http-request redirect location //another.local%[pathq] code 302`,
+		},
+		"test78 redirect with the port of the only frontend": {
+			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
+				c.httpsFrontend(8443).AcquireHost("d1.local").AddPath(b, "/", hatypes.MatchBegin)
+				b.Redirect.Code = 301
+			},
+			path: []string{},
+			expFronts: `<<frontend-http-clean>>
+    default_backend _error404
+frontend _front_https
+    mode http
+    bind :8443 ssl alpn h2,http/1.1 crt-list /etc/haproxy/maps/_front_https_bind_crt.list ca-ignore-err all crt-ignore-err all
+    <<set-req-base>>
+    http-request set-var(req.hostbackend) var(req.base),lower,map_beg(/etc/haproxy/maps/_front_https_host__begin.map)
+    <<https-headers>>
+    use_backend %[var(req.hostbackend)] if { var(req.hostbackend) -m found }
+    default_backend _error404`,
+			expected: `
+    http-request redirect location //%[var(req.host)]:8443%[pathq] code 301`,
+		},
 	}
 	for name, test := range testCases {
 		t.Run(name, func(t *testing.T) {
