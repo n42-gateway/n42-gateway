@@ -413,3 +413,67 @@ func TestHasInPath(t *testing.T) {
 		})
 	}
 }
+
+func TestRedirectPorts(t *testing.T) {
+	type front struct {
+		port    int32
+		isHTTPS bool
+	}
+	testCases := map[string]struct {
+		fronts   []front
+		redirect BackendRedirect
+		expected []*BackendRedirectPort
+	}{
+		"no path": {
+			expected: []*BackendRedirectPort{{}},
+		},
+		"http on 80": {
+			fronts:   []front{{80, false}},
+			expected: []*BackendRedirectPort{{}},
+		},
+		"https on 443": {
+			fronts:   []front{{443, true}},
+			expected: []*BackendRedirectPort{{}},
+		},
+		"http on 443": {
+			fronts:   []front{{443, false}},
+			expected: []*BackendRedirectPort{{Port: 443}},
+		},
+		"https on 80": {
+			fronts:   []front{{80, true}},
+			expected: []*BackendRedirectPort{{Port: 80}},
+		},
+		"custom ports": {
+			fronts: []front{{8080, false}, {8443, true}},
+			expected: []*BackendRedirectPort{
+				{Port: 8080, Frontends: []string{"_front_http__local"}},
+				{Port: 8443, Frontends: []string{"_front_https__local"}},
+			},
+		},
+		"scheme": {
+			fronts:   []front{{8080, false}, {8443, true}},
+			redirect: BackendRedirect{Scheme: "https"},
+			expected: []*BackendRedirectPort{{}},
+		},
+		"port": {
+			fronts:   []front{{8080, false}, {8443, true}},
+			redirect: BackendRedirect{Port: 9000},
+			expected: []*BackendRedirectPort{{Port: 9000}},
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			b := createBackend(0, "default", "server", "8080")
+			b.Redirect = test.redirect
+			frontends := CreateFrontends(IPModeV4)
+			for _, front := range test.fronts {
+				f := frontends.AcquireFrontend(front.port, front.isHTTPS)
+				f.RenderedName = f.Name + "__local"
+				h := f.AcquireHost("d1.local")
+				h.AddPath(b, "/", MatchBegin)
+				h.AddPath(b, "/app", MatchBegin)
+			}
+			assert.Equal(t, test.expected, b.RedirectPorts())
+		})
+	}
+}
