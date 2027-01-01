@@ -19,6 +19,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -36,7 +37,6 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/buffer"
 	"go.uber.org/zap/zapcore"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -151,7 +151,15 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		"controller-repo", versionInfo.Repository,
 	)
 
+	watchNamespaces := parseWatchNamespaces(opt.WatchNamespaces, opt.WatchNamespace)
+
 	// deprecated area
+	if opt.WatchNamespace != "" {
+		configLog.Info(fmt.Sprintf("DEPRECATED: --watch-namespace will be removed in a future release, use --watch-namespaces=%s instead", opt.WatchNamespace))
+		if opt.WatchNamespaces != "" {
+			configLog.Info("WARNING: both --watch-namespace and --watch-namespaces are set, watching the namespaces of both")
+		}
+	}
 	if opt.AcmeElectionID != "" {
 		configLog.Info("DEPRECATED: --acme-election-id is ignored, acme and status update leader uses the same ID from --election-id command-line option.")
 	}
@@ -439,6 +447,34 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		configLog.Info("will reload HAProxy on configmap change", "configmap", name, "mount-dir", dir)
 	}
 
+	if len(watchNamespaces) > 0 && controllerPod.Namespace == "" {
+		// the ConfigMap cache would have no namespace, which means all namespaces
+		return nil, fmt.Errorf("POD_NAMESPACE envvar should be configured when --watch-namespaces is used")
+	}
+
+	configMapRefs := []string{opt.ConfigMap, opt.TCPConfigMapName}
+	if opt.AcmeServer {
+		configMapRefs = append(configMapRefs, acmeTokenConfigMapNamespaceName)
+	}
+	configMapRefs = append(configMapRefs, slices.Sorted(maps.Keys(reloadConfigMaps))...)
+	configMapNamespaces := referenceNamespaces(controllerPod.Namespace, configMapRefs...)
+
+	rbacReq := newRBACRequirements(watchNamespaces, controllerPod.Namespace, cachedAPIs{
+		ingress:        opt.WatchIngress,
+		ingressClass:   opt.WatchIngress && !opt.DisableIngressClassAPI,
+		gateway:        hasGateway,
+		tlsRoute:       hasTLSRouteV1 || hasTLSRouteA2,
+		tcpRoute:       hasTCPRouteV1 || hasTCPRouteA2,
+		referenceGrant: hasGrantV1 || hasGrantB1,
+		// the status comes from the nodes of the controller pods
+		nodes: opt.UpdateStatus && opt.PublishService == "" && len(publishAddressHostnames)+len(publishAddressIPs) == 0,
+	})
+	rbacReq.configMapNamespaces = configMapNamespaces
+	watchNamespaces, err = checkPermissions(ctx, configLog, kubeConfig, rbacReq, commandLineRefs(opt, acmeSecretKeyNamespaceName))
+	if err != nil {
+		return nil, err
+	}
+
 	if opt.DefaultSvc != "" {
 		ns, name, err := cache.SplitMetaNamespaceKey(opt.DefaultSvc)
 		if err != nil {
@@ -473,18 +509,6 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		}
 	}
 
-	if opt.WatchNamespace != "" {
-		_, err := client.NetworkingV1().Ingresses(opt.WatchNamespace).List(ctx, metav1.ListOptions{Limit: 1})
-		if err != nil {
-			return nil, fmt.Errorf("no namespace with name '%s' found: %w", opt.WatchNamespace, err)
-		}
-	} else {
-		_, err := client.CoreV1().Services("default").List(ctx, metav1.ListOptions{})
-		if err != nil {
-			return nil, fmt.Errorf("error connecting to the apiserver: %w", err)
-		}
-	}
-
 	if opt.RateLimitUpdate < 0.05 {
 		return nil, fmt.Errorf(
 			"rate limit update (%v) is too low: '%v' seconds between Ingress reloads. Use at least 0.05, which means 20 seconds between updates",
@@ -499,10 +523,6 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 
 	if opt.ResyncPeriod.Seconds() < 10 {
 		return nil, fmt.Errorf("resync period (%vs) is too low", opt.ResyncPeriod.Seconds())
-	}
-
-	if opt.WatchNamespace != corev1.NamespaceAll && opt.AllowCrossNamespace {
-		return nil, fmt.Errorf("cannot use --watch-namespace if --allow-cross-namespace is true")
 	}
 
 	var annPrefixList []string
@@ -581,6 +601,7 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		BackendShards:            opt.BackendShards,
 		BucketsResponseTime:      opt.BucketsResponseTime,
 		ConfigMapName:            opt.ConfigMap,
+		ConfigMapNamespaces:      configMapNamespaces,
 		ConfigurationClass:       opt.ConfigurationClass,
 		ConnectionTimeout:        opt.ConnectionTimeout,
 		ControllerName:           controllerName,
@@ -652,8 +673,24 @@ func CreateWithConfig(ctx context.Context, restConfig *rest.Config, opt *Options
 		WaitBeforeUpdate:         opt.WaitBeforeUpdate,
 		WatchIngress:             opt.WatchIngress,
 		WatchIngressWithoutClass: opt.WatchIngressWithoutClass,
-		WatchNamespace:           opt.WatchNamespace,
+		WatchNamespaces:          watchNamespaces,
 	}, nil
+}
+
+// parseWatchNamespaces merges --watch-namespaces and the deprecated
+// --watch-namespace. An empty list means all namespaces.
+func parseWatchNamespaces(watchNamespaces, watchNamespace string) []string {
+	var namespaces []string
+	seen := make(map[string]bool)
+	for _, ns := range append(strings.Split(watchNamespaces, ","), watchNamespace) {
+		ns = strings.TrimSpace(ns)
+		// an empty item would mean all namespaces to the client
+		if ns != "" && !seen[ns] {
+			seen[ns] = true
+			namespaces = append(namespaces, ns)
+		}
+	}
+	return namespaces
 }
 
 func newZapLogger(logDev bool, logLevel int, logCaller, logEnableStacktrace bool, logEncoder, logEncodeTime string) (logr.Logger, error) {
@@ -934,6 +971,7 @@ type Config struct {
 	BackendShards            int
 	BucketsResponseTime      []float64
 	ConfigMapName            string
+	ConfigMapNamespaces      []string
 	ConfigurationClass       string
 	ConnectionTimeout        time.Duration
 	ControllerName           string
@@ -1005,5 +1043,5 @@ type Config struct {
 	WaitBeforeUpdate         time.Duration
 	WatchIngress             bool
 	WatchIngressWithoutClass bool
-	WatchNamespace           string
+	WatchNamespaces          []string
 }

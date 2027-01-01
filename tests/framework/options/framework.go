@@ -16,15 +16,27 @@ func CRDs(crds ...string) Framework {
 
 type OptOverrideCallback = func(opt *config.Options)
 
-func OptOverride(optOverride OptOverrideCallback) Framework {
+// OptOverride callbacks are called in the order they are given, also when
+// OptOverride is used more than once.
+func OptOverride(optOverride ...OptOverrideCallback) Framework {
 	return func(o *frameworkOpt) {
-		o.OptOverride = optOverride
+		o.OptOverride = append(o.OptOverride, optOverride...)
+	}
+}
+
+// ControllerUser runs the controller as an envtest user without any
+// permission, see the framework's Grant* helpers. Fixtures still use the
+// admin client.
+func ControllerUser(name string) Framework {
+	return func(o *frameworkOpt) {
+		o.ControllerUser = name
 	}
 }
 
 type frameworkOpt struct {
-	CRDPaths    []string
-	OptOverride OptOverrideCallback
+	CRDPaths       []string
+	OptOverride    []OptOverrideCallback
+	ControllerUser string
 }
 
 func ParseFrameworkOptions(opts ...Framework) (opt frameworkOpt) {
