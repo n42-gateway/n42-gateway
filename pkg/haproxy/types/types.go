@@ -851,9 +851,12 @@ type BackendLimit struct {
 type BackendRedirect struct {
 	Scheme   string
 	Hostname string
-	Path     string
-	Port     int // see Backend.RedirectPorts() if zero
-	Code     int
+	// Path replaces the whole path of the request,
+	// or only PathPrefix if it is not empty.
+	Path       string
+	PathPrefix string
+	Port       int // see Backend.RedirectPorts() if zero
+	Code       int
 }
 
 // BackendRedirectPort has the port of a redirect location and the rendered name

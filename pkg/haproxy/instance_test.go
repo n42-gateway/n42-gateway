@@ -1272,7 +1272,8 @@ frontend _front_http_8002
 				b.Redirect.Code = 301
 			},
 			expected: `
-    http-request redirect location //%[var(req.host)]:9000/api code 301`,
+    http-request set-path '/api'
+    http-request redirect location //%[var(req.host)]:9000%[pathq] code 301`,
 		},
 		"test73": {
 			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
@@ -1396,6 +1397,16 @@ frontend _front_https
     default_backend _error404`,
 			expected: `
     http-request redirect location //%[var(req.host)]:8443%[pathq] code 301`,
+		},
+		"redirect with a path prefix": {
+			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
+				b.Redirect.Path = "/api"
+				b.Redirect.PathPrefix = "/app"
+				b.Redirect.Code = 302
+			},
+			expected: `
+    http-request set-path '/api%[path,bytes(4)]'
+    http-request redirect location //%[var(req.host)]%[pathq] code 302`,
 		},
 	}
 	for name, test := range testCases {

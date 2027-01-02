@@ -1962,3 +1962,99 @@ func (c *testConfig) compareConfigBacks(id string, expected string) {
 func (c *testConfig) compareStatus(id string, obj client.Object, expected string) {
 	c.compareText(id, conv_helper.MarshalStatus(obj), expected)
 }
+
+func TestSyncHTTPRouteFilterRequestRedirectPath(t *testing.T) {
+	match := func(matchType gatewayv1.PathMatchType, value string) gatewayv1.HTTPRouteMatch {
+		return gatewayv1.HTTPRouteMatch{Path: &gatewayv1.HTTPPathMatch{Type: &matchType, Value: &value}}
+	}
+	fullPath := func(path string) *gatewayv1.HTTPPathModifier {
+		return &gatewayv1.HTTPPathModifier{Type: gatewayv1.FullPathHTTPPathModifier, ReplaceFullPath: &path}
+	}
+	prefixMatch := func(path string) *gatewayv1.HTTPPathModifier {
+		return &gatewayv1.HTTPPathModifier{Type: gatewayv1.PrefixMatchHTTPPathModifier, ReplacePrefixMatch: &path}
+	}
+	unsupportedMatch := "ReplacePrefixMatch needs exactly one match, whose type is PathPrefix"
+	testCases := map[string]struct {
+		matches        []gatewayv1.HTTPRouteMatch
+		path           *gatewayv1.HTTPPathModifier
+		expPath        string
+		expPrefix      string
+		expUnsupported string
+	}{
+		"no path": {},
+		"full path": {
+			path:    fullPath("/new"),
+			expPath: "/new",
+		},
+		"empty full path": {
+			path:    fullPath(""),
+			expPath: "/",
+		},
+		"full path with other matches": {
+			matches: []gatewayv1.HTTPRouteMatch{match(gatewayv1.PathMatchExact, "/a"), match(gatewayv1.PathMatchPathPrefix, "/b")},
+			path:    fullPath("/new"),
+			expPath: "/new",
+		},
+		"prefix": {
+			matches:   []gatewayv1.HTTPRouteMatch{match(gatewayv1.PathMatchPathPrefix, "/old")},
+			path:      prefixMatch("/new"),
+			expPath:   "/new",
+			expPrefix: "/old",
+		},
+		"empty prefix": {
+			matches:   []gatewayv1.HTTPRouteMatch{match(gatewayv1.PathMatchPathPrefix, "/old")},
+			path:      prefixMatch(""),
+			expPrefix: "/old",
+		},
+		"prefix without matches": {
+			path:      prefixMatch("/new"),
+			expPath:   "/new",
+			expPrefix: "/",
+		},
+		"prefix with exact match": {
+			matches:        []gatewayv1.HTTPRouteMatch{match(gatewayv1.PathMatchExact, "/old")},
+			path:           prefixMatch("/new"),
+			expUnsupported: unsupportedMatch,
+		},
+		"prefix with two matches": {
+			matches:        []gatewayv1.HTTPRouteMatch{match(gatewayv1.PathMatchPathPrefix, "/a"), match(gatewayv1.PathMatchPathPrefix, "/b")},
+			path:           prefixMatch("/new"),
+			expUnsupported: unsupportedMatch,
+		},
+		"unknown type": {
+			path:           &gatewayv1.HTTPPathModifier{Type: "Other"},
+			expUnsupported: "Unsupported path modifier type: Other",
+		},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := setup(t)
+			_ = c.createGatewayClass("haproxy")
+			c.createGateway1("default/web", "l1:80")
+			r := c.createHTTPRoute1("default/web", "web", "echoserver:8080")
+			r.Spec.Rules[0].BackendRefs = nil
+			r.Spec.Rules[0].Matches = test.matches
+			r.Spec.Rules[0].Filters = []gatewayv1.HTTPRouteFilter{{
+				Type:            gatewayv1.HTTPRouteFilterRequestRedirect,
+				RequestRedirect: &gatewayv1.HTTPRequestRedirectFilter{Path: test.path},
+			}}
+
+			conv := c.createConverter()
+			_ = conv.Sync(true)
+
+			backend := c.hconfig.Backends().FindBackend("default", "web", "_rule0")
+			if !assert.NotNil(t, backend) {
+				return
+			}
+			assert.Equal(t, test.expPath, backend.Redirect.Path)
+			assert.Equal(t, test.expPrefix, backend.Redirect.PathPrefix)
+			var unsupported string
+			for _, event := range conv.events.route {
+				for _, parent := range event.parent {
+					unsupported += strings.Join(parent.unsupportedValues, " // ")
+				}
+			}
+			assert.Equal(t, test.expUnsupported, unsupported)
+		})
+	}
+}
