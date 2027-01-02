@@ -18,6 +18,8 @@ package types
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 )
 
 func CreatePathLink(path string, match MatchType) *PathLink {
@@ -32,6 +34,9 @@ func CreatePathLink(path string, match MatchType) *PathLink {
 
 func (l *PathLink) updatehash() {
 	hash := l.frontend + "\n" + l.hostname + "\n" + l.path + "\n" + string(l.match)
+	if len(l.methods) > 0 {
+		hash += "\n" + "m:" + strings.Join(l.methods, ",")
+	}
 	for _, h := range l.headers {
 		hash += "\n" + "h:" + h.Name + ":" + h.Value
 		if h.Regex {
@@ -57,7 +62,7 @@ func (l *PathLink) Equals(other *PathLink) bool {
 // IsComposeMatch returns true if the pathLink has composing match,
 // by adding method, header or cookie match.
 func (l *PathLink) IsComposeMatch() bool {
-	return len(l.headers) > 0
+	return len(l.methods) > 0 || len(l.headers) > 0
 }
 
 // WithHTTPFront ...
@@ -79,6 +84,17 @@ func (l *PathLink) WithHTTPHost(host *Host) *PathLink {
 func (l *PathLink) WithTCPHost(tcphost *TCPServiceHost) *PathLink {
 	l.frontend = fmt.Sprintf("_tcp_%d", tcphost.tcpport.port)
 	l.hostname = fmt.Sprintf("%s:%d", tcphost.hostname, tcphost.tcpport.port)
+	l.updatehash()
+	return l
+}
+
+// WithMethodsMatch configures the HTTP methods a request should use in order to
+// match this link. Any of them matches, so neither the order nor duplicated
+// methods make a distinct link.
+func (l *PathLink) WithMethodsMatch(methods HTTPMethodMatch) *PathLink {
+	methods = slices.Clone(methods)
+	slices.Sort(methods)
+	l.methods = slices.Compact(methods)
 	l.updatehash()
 	return l
 }

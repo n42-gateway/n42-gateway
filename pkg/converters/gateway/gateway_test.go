@@ -273,6 +273,54 @@ paths:
 `,
 		},
 		{
+			id: "method-match-1",
+			config: func(c *testConfig) {
+				c.createGateway1("default/web", "l1")
+				r1 := c.createHTTPRoute2("default/web1", "web:l1", "echoserver1:8080", "/app,/app")
+				r2 := c.createHTTPRoute2("default/web2", "web:l1", "echoserver2:8080", "/app,/app")
+				c.createService1("default/echoserver1", "8080", "172.17.0.11")
+				c.createService1("default/echoserver2", "8080", "172.17.0.12")
+				r1.Spec.Rules[0].Matches[0].Method = ptr.To(gatewayv1.HTTPMethodGet)
+				r1.Spec.Rules[0].Matches[1].Method = ptr.To(gatewayv1.HTTPMethodHead)
+				r2.Spec.Rules[0].Matches[0].Method = ptr.To(gatewayv1.HTTPMethodPost)
+				r2.Spec.Rules[0].Matches[1].Method = ptr.To(gatewayv1.HTTPMethodGet)
+			},
+			expLogging: `
+WARN skipping redeclared path '/app' type 'prefix' on HTTPRoute 'default/web2'
+`,
+			expDefaultHost: `
+hostname: <default>
+paths:
+- path: /app
+  match: prefix
+  methods:
+  - GET
+  backend: default_web1__rule0
+- path: /app
+  match: prefix
+  methods:
+  - HEAD
+  backend: default_web1__rule0
+- path: /app
+  match: prefix
+  methods:
+  - POST
+  backend: default_web2__rule0
+`,
+			expBackends: `
+- id: default_web1__rule0
+  endpoints:
+  - ip: 172.17.0.11
+    port: 8080
+    weight: 128
+- id: default_web2__rule0
+  endpoints:
+  - ip: 172.17.0.12
+    port: 8080
+    weight: 128
+`,
+		},
+		{
 			id: "tls-listener-no-refs-1",
 			config: func(c *testConfig) {
 				c.createGateway1("default/web", "l1,l2")

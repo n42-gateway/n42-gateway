@@ -399,6 +399,7 @@ The table below describes all supported configuration keys.
 | [`http-header-match`](#http-match)                   | header name and value, exact match      | Path     |                                  |
 | [`http-header-match-regex`](#http-match)             | header name and value, regex match      | Path     |                                  |
 | [`http-log-format`](#log-format)                     | http log format                         | Global   | HAProxy default log format       |
+| [`http-method-match`](#http-match)                   | comma-separated list of HTTP methods    | Path     |                                  |
 | [`http-passthrough`](#http-passthrough)              | [true\|false]                           | Frontend | `false`                          |
 | [`http-passthrough-port`](#http-passthrough)         | port number                             | Global   |                                  |
 | [`http-port`](#bind-port)                            | port number                             | Global   | `80`                             |
@@ -1858,13 +1859,17 @@ spec:
 |---------------------------------|----------|---------|-------|
 | `http-header-match`             | `Path`   |         | v0.15 |
 | `http-header-match-regex`       | `Path`   |         | v0.15 |
+| `http-method-match`             | `Path`   |         | v0.18 |
 
 Add HTTP constraints for request routing.
 
 * `http-header-match`: Add HTTP header with exact match, one header name and value pair per line. The first white space, or colon followed by an optional white space, separates the header name and the match value. the header name is case-insensitive while the value is case-sensitive.
 * `http-header-match-regex`: Same as `http-header-match` but using regex match. Anchors are not added, so the value `bar` would match with `foobar` and `barbaz`, while `^bar` would only match with `barbaz`.
+* `http-method-match`: Add a comma-separated list of HTTP methods, the request should use one of them. Methods are converted to uppercase, and invalid ones are ignored with a warning. Only the listed methods match, so add `HEAD` along with `GET`, and also `OPTIONS` in the case of CORS preflight requests, if they should be sent to the same backend.
 
 More than one annotation can be used at the same time, and more than one match can be used in the same annotation. All the matches from all the annotations will be grouped together, and all of them must evaluate to true in order to the request be accepted and sent to the backend.
+
+Distinct ingress resources can share the same hostname and path, provided that they have distinct matches. Matches with HTTP methods are evaluated first, followed by the ones with more HTTP headers. Paths without HTTP match are evaluated last, they receive the requests that no other match accepted. Note that this happens despite of the length of the path: a request to `/app` is sent to the backend of the path `/`, if `/` has an HTTP match that accepts the request and `/app` does not have one.
 
 Note that any match that potentially changes the backend of a request, like HTTP match, must be running in the HAProxy frontend, so earlier than most of other matching rules. External authentication is an example. See [`auth-external-placement`](#auth-external) configuration key if using external authentication to provide headers to HTTP match rules.
 
@@ -1892,6 +1897,13 @@ Match the header `X-Env` with value that matches the regex `^(test|staging)$`:
     annotations:
       n42-gateway.github.io/http-header-match-regex: |
         X-Env: ^(test|staging)$
+```
+
+Match requests using either the `GET` or the `HEAD` method:
+
+```yaml
+    annotations:
+      n42-gateway.github.io/http-method-match: "GET,HEAD"
 ```
 
 See also:

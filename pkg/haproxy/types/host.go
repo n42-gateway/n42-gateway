@@ -27,7 +27,7 @@ import (
 // FindPath ...
 func (h *Host) FindPath(path string, match ...MatchType) (paths []*Path) {
 	for _, p := range h.Paths {
-		if p.Link.path == path && p.Link.headers == nil && p.hasMatch(match) {
+		if p.Link.path == path && !p.Link.IsComposeMatch() && p.hasMatch(match) {
 			paths = append(paths, p)
 		}
 	}
@@ -108,6 +108,11 @@ func (h *Host) Equals(other *Host) bool {
 		return false
 	}
 	return utils.StructEquals(h, other, "Paths")
+}
+
+// Methods ...
+func (h *Path) Methods() HTTPMethodMatch {
+	return h.Link.methods
 }
 
 // Headers ...
