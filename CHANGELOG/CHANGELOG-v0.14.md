@@ -3,6 +3,10 @@
 * [Major improvements](#major-improvements)
 * [Upgrade notes - read before upgrade from v0.13!](#upgrade-notes)
 * [Contributors](#contributors)
+* [v0.14.16](#v01416)
+  * [Reference](#reference-r16)
+  * [Release notes](#release-notes-r16)
+  * [Fixes and improvements](#fixes-and-improvements-r16)
 * [v0.14.15](#v01415)
   * [Reference](#reference-r15)
   * [Release notes](#release-notes-r15)
@@ -140,6 +144,44 @@ Breaking backward compatibility from v0.13:
 * ssanders1449 ([ssanders1449](https://github.com/ssanders1449))
 * Wojciech Chojnowski ([DCkQ6](https://github.com/DCkQ6))
 * wolf-cosmose ([wolf-cosmose](https://github.com/wolf-cosmose))
+
+# v0.14.16
+
+## Reference (r16)
+
+* Changelog and release notes: [v0.14.16](https://github.com/n42-gateway/n42-gateway/blob/master/CHANGELOG/CHANGELOG-v0.14.md#v01416)
+* Release date: `2026-12-27`
+* Helm chart: `--version 0.14.16`
+* Image (Quay): `quay.io/jcmoraisjr/haproxy-ingress:v0.14.16`
+* Image (Docker Hub): `docker.io/jcmoraisjr/haproxy-ingress:v0.14.16`
+* Embedded HAProxy version: `2.6.38`
+* GitHub release: `https://github.com/n42-gateway/n42-gateway/releases/tag/v0.14.16`
+
+## Release notes (r16)
+
+This release fixes known vulnerabilities found on v0.14 branch:
+
+- EZO Labs Security ([@superbot-helper](https://github.com/superbot-helper)) and Özgün Kültekin ([@oz9un](https://github.com/oz9un)) reported the ability of an authenticated user with Ingress write permission on any namespace to redirect any request to an arbitrary backend server. This is a critical vulnerability, roughly CVSS 9. A CVE will be issued shortly through GitHub Security Advisory.
+- Update base image and Go, which fixes a number of reported CVEs on OS libraries, Go's stdlib and dependencies.
+
+Other updates:
+
+- Update embedded HAProxy from 2.6.36 to 2.6.38 - we missed 2.6.39, already released, due to the missing of a pre-built image when this release was being prepared.
+
+Dependencies:
+
+- embedded haproxy from 2.6.36 to 2.6.38
+- go from 1.26.11 to 1.26.12
+
+## Fixes and improvements (r16)
+
+Fixes and improvements since `v0.14.15`:
+
+* bump embedded haproxy from 2.6.36 to 2.6.39 [afbe510](https://github.com/n42-gateway/n42-gateway/commit/afbe51008d558da6cde2c7a78acd9276695f4f6f) (Joao Morais)
+* bump go from 1.26.11 to 1.26.12 [083cbe6](https://github.com/n42-gateway/n42-gateway/commit/083cbe677fd3086a11ed708c80124a954a213e26) (Joao Morais)
+* bump dependencies [0092307](https://github.com/n42-gateway/n42-gateway/commit/00923076718e88d588f1c50bc86f40940fe2b4ab) (Joao Morais)
+* revert embedded haproxy version from 2.6.39 to 2.6.38 [5ff1a7f](https://github.com/n42-gateway/n42-gateway/commit/5ff1a7f64d56798c73f017b171adc877c57637e8) (Joao Morais)
+* fix: filter host and path using control bytes [#1673](https://github.com/n42-gateway/n42-gateway/pull/1673) (jcmoraisjr)
 
 # v0.14.15
 

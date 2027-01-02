@@ -25,6 +25,8 @@ import (
 	"dario.cat/mergo"
 	"github.com/Masterminds/sprig/v3"
 	"k8s.io/klog/v2"
+
+	"github.com/n42-gateway/n42-gateway/pkg/utils"
 )
 
 func createFuncMap() gotemplate.FuncMap {
@@ -63,6 +65,10 @@ func createFuncMap() gotemplate.FuncMap {
 			// escape single quotes inside as ' "'" ' (without the spaces)
 			return "'" + strings.ReplaceAll(s, `'`, `'"'"'`) + "'"
 		},
+		"sanitize": func(s string) string {
+			return utils.ReplaceControlBytes(s)
+		},
+		"ha_lfquote": haLogFormatQuote,
 	}
 	if err := mergo.Merge(&fnc, sprig.TxtFuncMap()); err != nil {
 		klog.Exitf("Cannot merge funcMap and sprig.FuncMap(): %v", err)
@@ -71,3 +77,31 @@ func createFuncMap() gotemplate.FuncMap {
 }
 
 var funcMap = createFuncMap()
+
+// logFormatEscaper escapes the characters that HAProxy reads as syntax
+// inside a double-quoted log-format argument. The replacer does a single
+// pass over the input, so a backslash it adds is never escaped again.
+var logFormatEscaper = strings.NewReplacer(
+	`\`, `\\`, // escape character inside double quotes
+	`"`, `\"`, // ends the double-quoted argument
+	`$`, `\$`, // starts an environment variable inside double quotes
+	`%`, `%%`, // starts a log-format expression
+)
+
+// haLogFormatQuote puts s in double quotes, as a literal string for an
+// argument that HAProxy parses as log-format, like a set-header value.
+//
+// Control bytes are replaced first, so that a line break cannot end the
+// configuration line. The escaper must run after this replacement: it
+// changes the `\n` that ReplaceControlBytes writes into `\\n`, which
+// HAProxy reads as the literal text `\n` and not as a line break.
+//
+// A tab is kept: it is valid in a header value, and HAProxy keeps a tab
+// that is inside double quotes.
+func haLogFormatQuote(s string) string {
+	parts := strings.Split(s, "\t")
+	for i := range parts {
+		parts[i] = utils.ReplaceControlBytes(parts[i])
+	}
+	return `"` + logFormatEscaper.Replace(strings.Join(parts, "\t")) + `"`
+}

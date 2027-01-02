@@ -189,6 +189,33 @@ func TestBackends(t *testing.T) {
     http-after-response set-header Vary %[res.fhdr(Vary)],Origin if cors_allow_origin0 { res.hdr(Vary) -m found } !{ res.hdr(Vary) -m str "Origin" }
     http-after-response set-header Vary Origin if cors_allow_origin0 !{ res.hdr(Vary) -m found }`,
 		},
+		"test07escape": {
+			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
+				config := hatypes.Cors{
+					Enabled:       true,
+					AllowOrigin:   []string{"https://d11.local"},
+					AllowHeaders:  "X$Bacon,X%Value,X'Probs",
+					AllowMethods:  "GET, PUT, POST, DELETE, PATCH, OPTIONS",
+					ExposeHeaders: `X$Bacon,X%Value,X'Probs,X\"`,
+					MaxAge:        86400,
+				}
+				h.FindPath("/")[0].Cors = config
+			},
+			path: []string{"/"},
+			expected: `
+    http-request set-var(txn.hdr_origin) req.hdr(Origin) if { req.hdr(Origin) -m found }
+    http-request set-var(txn.hdr_cors_method) req.fhdr(Access-Control-Request-Method) if { req.fhdr(Access-Control-Request-Method) -m found }
+    http-request set-var(txn.hdr_cors_headers) req.fhdr(Access-Control-Request-Headers) if { req.fhdr(Access-Control-Request-Headers) -m found }
+    http-request set-var(txn.cors_max_age) str(86400) if METH_OPTIONS
+    http-request use-service lua.send-cors-preflight if METH_OPTIONS
+    acl cors_allow_origin0 var(txn.hdr_origin) -m str https://d11.local
+    http-after-response set-header Access-Control-Allow-Origin %[var(txn.hdr_origin)] if cors_allow_origin0
+    http-after-response set-header Access-Control-Allow-Methods "GET, PUT, POST, DELETE, PATCH, OPTIONS" if cors_allow_origin0
+    http-after-response set-header Access-Control-Allow-Headers "X\$Bacon,X%%Value,X'Probs" if cors_allow_origin0
+    http-after-response set-header Access-Control-Expose-Headers "X\$Bacon,X%%Value,X'Probs,X\\\"" if cors_allow_origin0
+    http-after-response set-header Vary %[res.fhdr(Vary)],Origin if cors_allow_origin0 { res.hdr(Vary) -m found } !{ res.hdr(Vary) -m str "Origin" }
+    http-after-response set-header Vary Origin if cors_allow_origin0 !{ res.hdr(Vary) -m found }`,
+		},
 		"test08": {
 			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
 				config := hatypes.Cors{
@@ -1321,6 +1348,55 @@ sub.d1.local#/ path01
     http-after-response set-header Access-Control-Allow-Headers "DNT,X-CustomHeader,Keep-Alive,User-Agent,X-Requested-With,If-Modified-Since,Cache-Control,Content-Type,Authorization" if cors_allow_origin0
     http-after-response set-header Vary %[res.fhdr(Vary)],Origin if cors_allow_origin0 { res.hdr(Vary) -m found } !{ res.hdr(Vary) -m str "Origin" }
     http-after-response set-header Vary Origin if cors_allow_origin0 !{ res.hdr(Vary) -m found }`,
+		},
+		"test76 redirect with the port of each frontend": {
+			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
+				c.httpFrontend(8080).AcquireHost("d1.local").AddPath(b, "/", hatypes.MatchBegin)
+				b.Redirect.Hostname = "another.local"
+				b.Redirect.Code = 302
+			},
+			expFronts: `<<frontend-http>>
+    default_backend _error404
+frontend _front_http_8080
+    mode http
+    bind :8080
+    <<set-req-base>>
+    <<http-headers>>
+    http-request set-var(req.backend) var(req.base),lower,map_beg(/etc/haproxy/maps/_front_http_8080_host__begin.map)
+    use_backend %[var(req.backend)] if { var(req.backend) -m found }
+    default_backend _error404`,
+			expected: `
+    http-request redirect location //another.local%[pathq] code 302 if { fe_name _front_http }
+    http-request redirect location //another.local:8080%[pathq] code 302 if { fe_name _front_http_8080 }`,
+		},
+		"test77 redirect with the default port of each frontend": {
+			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
+				c.httpsFrontend(443).AcquireHost("d1.local").AddPath(b, "/", hatypes.MatchBegin)
+				b.Redirect.Hostname = "another.local"
+				b.Redirect.Code = 302
+			},
+			expFronts: `<<frontends-default>>`,
+			expected: `
+    http-request redirect location //another.local%[pathq] code 302`,
+		},
+		"test78 redirect with the port of the only frontend": {
+			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {
+				c.httpsFrontend(8443).AcquireHost("d1.local").AddPath(b, "/", hatypes.MatchBegin)
+				b.Redirect.Code = 301
+			},
+			path: []string{},
+			expFronts: `<<frontend-http-clean>>
+    default_backend _error404
+frontend _front_https
+    mode http
+    bind :8443 ssl alpn h2,http/1.1 crt-list /etc/haproxy/maps/_front_https_bind_crt.list ca-ignore-err all crt-ignore-err all
+    <<set-req-base>>
+    http-request set-var(req.hostbackend) var(req.base),lower,map_beg(/etc/haproxy/maps/_front_https_host__begin.map)
+    <<https-headers>>
+    use_backend %[var(req.hostbackend)] if { var(req.hostbackend) -m found }
+    default_backend _error404`,
+			expected: `
+    http-request redirect location //%[var(req.host)]:8443%[pathq] code 301`,
 		},
 		"redirect with a path prefix": {
 			doconfig: func(c *testConfig, h *hatypes.Host, b *hatypes.Backend) {

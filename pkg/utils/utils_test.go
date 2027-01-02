@@ -19,6 +19,7 @@ package utils
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -60,6 +61,25 @@ func TestConfigValue(t *testing.T) {
 	for name, test := range testCases {
 		t.Run(name, func(t *testing.T) {
 			require.Equal(t, test.output, StringLine(test.input))
+		})
+	}
+}
+
+func TestReplaceControlBytes(t *testing.T) {
+	testCases := map[string]struct {
+		in, exp string
+	}{
+		"empty input": {in: "", exp: ``},
+		"clean text":  {in: "clean", exp: `clean`},
+		"line break":  {in: "line-break\nnew-line", exp: `line-break\nnew-line`},
+		"null char":   {in: "null\x00char", exp: `null\x00char`},
+		"tab and cr":  {in: "tab\tcr\r", exp: `tab\tcr\r`},
+		"7f":          {in: "\x7Ftrailing", exp: `\x7Ftrailing`},
+	}
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			out := ReplaceControlBytes(test.in)
+			assert.Equal(t, test.exp, out)
 		})
 	}
 }

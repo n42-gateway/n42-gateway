@@ -552,7 +552,11 @@ backend {{ $backend.ID }}
 {{- if $redirectPath }}
     http-request set-path {{ $redirectPath | haquote }}
 {{- end }}
-    http-request redirect location {{ with .Scheme }}{{ . }}:{{ end }}//{{ with .Hostname }}{{ . }}{{ else }}%[var(req.host)]{{ end }}{{ with .Port }}:{{ . }}{{ end }}%[pathq] code {{ with .Code }}{{ . }}{{ else }}302{{ end }}
+{{- $redirect := . }}
+{{- range $redirPort := $backend.RedirectPorts }}
+    http-request redirect location {{ with $redirect.Scheme }}{{ . }}:{{ end }}//{{ with $redirect.Hostname }}{{ . }}{{ else }}%[var(req.host)]{{ end }}{{ with $redirPort.Port }}:{{ . }}{{ end }}%[pathq] code {{ with $redirect.Code }}{{ . }}{{ else }}302{{ end }}
+        {{- with $redirPort.Frontends }} if { fe_name {{ join " " . }} }{{ end }}
+{{- end }}
 {{- end }}
 {{- end }}
 
@@ -832,7 +836,7 @@ backend {{ $backend.ID }}
         {{- if $pathIDs }} { var(txn.pathID) -m str {{ $pathIDs }} }{{ end }}
 {{- end }}
 {{- if $cors.AllowHeaders }}
-    http-after-response set-header Access-Control-Allow-Headers {{ if eq $cors.AllowHeaders "*" }}%[var(txn.hdr_cors_headers)]{{ else }}"{{ $cors.AllowHeaders }}"{{ end }}
+    http-after-response set-header Access-Control-Allow-Headers {{ if eq $cors.AllowHeaders "*" }}%[var(txn.hdr_cors_headers)]{{ else }}{{ $cors.AllowHeaders | ha_lfquote }}{{ end }}
         {{- "" }} if cors_allow_origin{{ $i }}
         {{- if eq $cors.AllowHeaders "*" }} { var(txn.hdr_cors_headers) -m found }{{ end }}
         {{- if $pathIDs }} { var(txn.pathID) -m str {{ $pathIDs }} }{{ end }}
@@ -843,7 +847,7 @@ backend {{ $backend.ID }}
         {{- if $pathIDs }} { var(txn.pathID) -m str {{ $pathIDs }} }{{ end }}
 {{- end }}
 {{- if $cors.ExposeHeaders }}
-    http-after-response set-header Access-Control-Expose-Headers "{{ $cors.ExposeHeaders }}"
+    http-after-response set-header Access-Control-Expose-Headers {{ $cors.ExposeHeaders | ha_lfquote }}
         {{- "" }} if cors_allow_origin{{ $i }}
         {{- if $pathIDs }} { var(txn.pathID) -m str {{ $pathIDs }} }{{ end }}
 {{- end }}

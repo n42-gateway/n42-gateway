@@ -7,5 +7,5 @@
 # #
 #
 {{- range . }}
-{{ .Key }}{{ if .Value }} {{ .Value }}{{ end }}
+{{ .Key | sanitize }}{{ if .Value }} {{ .Value | sanitize }}{{ end }}
 {{- end }}

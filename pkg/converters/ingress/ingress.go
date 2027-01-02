@@ -242,6 +242,10 @@ func (c *converter) trackAddedIngress() {
 			ctx = convtypes.ResourceHATCPService
 		}
 		for _, rule := range ing.Spec.Rules {
+			if utils.HasControlByte(rule.Host) {
+				// hostname having invalid chars are removed from the configuration
+				continue
+			}
 			c.tracker.TrackNames(convtypes.ResourceIngress, name, ctx, normalizeHostname(rule.Host, port))
 			if rule.HTTP != nil {
 				for _, path := range rule.HTTP.Paths {
@@ -419,7 +423,7 @@ func (c *converter) syncIngressHTTP(source *annotations.Source, ing *networking.
 		c.logger.Warn("skipping %v configuration: %s", source, err.Error())
 		return
 	}
-	defer c.syncMissingFrontends(f)
+	defer c.syncMissingFrontends(f, source, annFront, annHost)
 	if ing.Spec.DefaultBackend != nil {
 		svcName, svcPort, err := readServiceNamePort(ing.Spec.DefaultBackend)
 		if err == nil {
@@ -433,12 +437,20 @@ func (c *converter) syncIngressHTTP(source *annotations.Source, ing *networking.
 		if rule.HTTP == nil {
 			continue
 		}
+		if utils.HasControlByte(rule.Host) {
+			c.logger.Warn("skipping invalid hostname value on %v: %s", source, utils.ReplaceControlBytes(rule.Host))
+			continue
+		}
 		hostname := normalizeHostname(rule.Host, 0)
 		ingressClass := c.readIngressClass(source, ing.Spec.IngressClassName)
 		sslpassthrough, _ := strconv.ParseBool(annHost[ingtypes.HostSSLPassthrough])
 		host := c.addHost(f, hostname, source, annFront, annHost, false)
 		for _, path := range rule.HTTP.Paths {
 			uri := path.Path
+			if utils.HasControlByte(uri) {
+				c.logger.Warn("skipping invalid path value on %v: %s", source, utils.ReplaceControlBytes(uri))
+				continue
+			}
 			if uri == "" {
 				uri = "/"
 			}
@@ -587,8 +599,7 @@ func (c *converter) syncIngressHTTP(source *annotations.Source, ing *networking.
 	}
 }
 
-func (c *converter) syncMissingFrontends(f *frontend) {
-	var https *hatypes.Frontend
+func (c *converter) syncMissingFrontends(f *frontend, source *annotations.Source, annFront, annHost map[string]string) {
 	// sorted hostnames keep path IDs stable, avoiding unnecessary reloads
 	for _, hostname := range slices.Sorted(maps.Keys(f.hosts)) {
 		host := f.hosts[hostname]
@@ -606,13 +617,14 @@ func (c *converter) syncMissingFrontends(f *frontend) {
 			}
 		}
 		if f.alwaysTLS || host.innerHTTPS != nil {
-			if https == nil {
-				https = c.haproxy.Frontends().AcquireFrontend(f.httpsPort, true)
-			}
-			addPaths(https.AcquireHost(hostname))
+			// reassigning host fills host.innerHTTPS in case it is missing, and also ensures f.innerHTTPS assigned
+			host = f.AcquireHostHTTPS(hostname)
+			addPaths(host.innerHTTPS)
 			for _, srcpath := range slices.Concat(host.paths, host.links, host.redir) {
 				srcpath.HasHTTPS = true
 			}
+			_ = c.addFrontAnnotations(f, f.innerHTTPS, source, annFront)
+			_ = c.addHostAnnotations(host.innerHTTPS, source, annHost)
 		}
 		if f.innerHTTPPass != nil {
 			addPaths(f.innerHTTPPass.AcquireHost(hostname))
@@ -622,6 +634,9 @@ func (c *converter) syncMissingFrontends(f *frontend) {
 
 func (c *converter) syncIngressTCP(source *annotations.Source, ing *networking.Ingress, tcpServicePort int, annTCP, annBack map[string]string) {
 	addIngressBackend := func(rawHostname string, ingressBackend *networking.IngressBackend) error {
+		if utils.HasControlByte(rawHostname) {
+			return fmt.Errorf("skipping invalid hostname value on %v: %s", source, utils.ReplaceControlBytes(rawHostname))
+		}
 		hostname := normalizeHostname(rawHostname, tcpServicePort)
 		tcpService, tcpLink, err := c.addTCPService(source, hostname, annTCP)
 		if err != nil {

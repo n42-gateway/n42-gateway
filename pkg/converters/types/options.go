@@ -50,6 +50,9 @@ type ConverterOptions struct {
 	HasGateway       bool
 	HasTLSRoute      bool
 	HasTCPRoute      bool
+	// PrivateNamespace is the controller's namespace when --watch-namespaces
+	// doesn't list it, empty otherwise. Gateways can't reference Secrets in it.
+	PrivateNamespace string
 }
 
 // DynamicConfig ...

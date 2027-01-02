@@ -1953,7 +1953,7 @@ func TestIntegrationGateway(t *testing.T) {
 							options.ExpectResponseCode(http.StatusFound),
 						)
 						assert.False(t, res.EchoResponse.Parsed)
-						assert.Equal(t, "//"+hostname+expected+"?id=1", res.HTTPResponse.Header.Get("location"), "path %s", path)
+						assert.Equal(t, fmt.Sprintf("//%s:%d%s?id=1", hostname, framework.TestPortHTTP, expected), res.HTTPResponse.Header.Get("location"), "path %s", path)
 					}
 				})
 
